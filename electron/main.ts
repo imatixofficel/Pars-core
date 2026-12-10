@@ -1,0 +1,59 @@
+import { app, BrowserWindow, globalShortcut, protocol, net, shell, screen, Menu } from "electron";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { initDb, getSettings, dir, closeDb } from "./db";
+import { registerIpc } from "./ipc";
+import { setEmitter, setBroadcast } from "./bus";
+import { setAskSender, emergencyStop, onRunsChange, anyControlling, runs } from "./control";
+import { stopLlama } from "./local";
+import { closeBrowser } from "./computer";
+import { startScheduler, stopScheduler } from "./scheduler";
+import { allProviders, fetchModels } from "./providers";
+import { hasKey } from "./secrets";
+import { scanApps } from "./permissions";
+
+protocol.registerSchemesAsPrivileged([{ scheme: "pars-media", privileges: { stream: true, supportFetchAPI: true, standard: true } }]);
+const DEV = process.env.VITE_DEV_SERVER_URL;
+let win: BrowserWindow | undefined; let overlay: BrowserWindow | undefined; let cursorWin: BrowserWindow | undefined;
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+const webPrefs = { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true };
+const url = (hash = "") => (DEV ? DEV + "#" + hash : "file://" + path.join(__dirname, "../dist/index.html") + "#" + hash);
+function hardenNav(w: BrowserWindow) {
+  w.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https:\/\//.test(u)) shell.openExternal(u); return { action: "deny" }; });
+  w.webContents.on("will-navigate", (e, u) => { if (!u.startsWith(DEV || "file://")) e.preventDefault(); });
+}
+function createWindow() {
+  win = new BrowserWindow({ width: 1280, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: "#15151a", title: "Pars AI", icon: path.join(__dirname, "../resources/icon.png"), webPreferences: webPrefs });
+  Menu.setApplicationMenu(null); hardenNav(win); win.loadURL(url("")); win.once("ready-to-show", () => win!.show());
+  win.on("closed", () => { win = undefined; overlay?.close(); cursorWin?.close(); });
+}
+function ensureOverlay() {
+  if (overlay) return overlay; const { width } = screen.getPrimaryDisplay().workAreaSize;
+  overlay = new BrowserWindow({ width: 440, height: 64, x: Math.round((width - 440) / 2), y: 12, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, show: false, webPreferences: webPrefs });
+  overlay.setAlwaysOnTop(true, "screen-saver"); hardenNav(overlay); overlay.loadURL(url("overlay")); overlay.on("closed", () => (overlay = undefined)); return overlay;
+}
+function ensureCursorWin() {
+  if (cursorWin) return cursorWin; const b = screen.getPrimaryDisplay().bounds;
+  cursorWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, frame: false, transparent: true, alwaysOnTop: true, resizable: false, movable: false, skipTaskbar: true, focusable: false, hasShadow: false, show: false, webPreferences: webPrefs });
+  cursorWin.setIgnoreMouseEvents(true); cursorWin.setAlwaysOnTop(true, "screen-saver"); hardenNav(cursorWin); cursorWin.loadURL(url("cursor")); cursorWin.on("closed", () => (cursorWin = undefined)); return cursorWin;
+}
+const send = (ch: string, p: any) => { for (const w of [win, overlay, cursorWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, p); };
+function registerEmergency() { globalShortcut.unregisterAll(); try { globalShortcut.register(getSettings().emergencyKey, () => emergencyStop("global shortcut")); } catch {} }
+function broadcastControl() {
+  const st = { controlling: anyControlling(), paused: [...runs.values()].some((r) => r.paused), runs: [...runs.values()].map((r) => ({ id: r.id, label: r.label, steps: r.steps })) };
+  send("control:state", st); const o = ensureOverlay(); const c = ensureCursorWin(); if (st.controlling) { o.showInactive(); c.showInactive(); } else { o.hide(); c.hide(); }
+}
+async function refreshModels() { for (const p of allProviders()) if (hasKey(p.id) || p.id === "zen") { try { await fetchModels(p.id); } catch { /* offline or no key: keep cache */ } } }
+
+app.whenReady().then(async () => {
+  initDb(); dir("models"); dir("outputs"); dir("gallery");
+  protocol.handle("pars-media", (req) => { let p = decodeURIComponent(new URL(req.url).pathname); if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1); const full = path.resolve(p); const ok = [dir("gallery"), dir("outputs")].some((d) => full.startsWith(d)); return ok ? net.fetch(pathToFileURL(full).toString(), { headers: req.headers as any }) : new Response("forbidden", { status: 403 }); });
+  setEmitter((e) => send("chat:event", e)); setBroadcast((c, p) => send(c, p)); setAskSender((chatId, req) => send("chat:event", { chatId, type: "ask", req }));
+  registerIpc(registerEmergency, () => win); registerEmergency(); onRunsChange(broadcastControl); createWindow(); startScheduler();
+  setTimeout(() => { void scanApps(); void refreshModels(); }, 3000); setInterval(refreshModels, 3 * 3600 * 1000);
+  if (app.isPackaged && getSettings().autoUpdate) { try { const { autoUpdater } = await import("electron-updater"); autoUpdater.checkForUpdatesAndNotify().catch(() => {}); } catch {} }
+});
+app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+app.on("before-quit", async () => { emergencyStop("quit"); stopScheduler(); stopLlama(); await closeBrowser(); globalShortcut.unregisterAll(); try { closeDb(); } catch {} });

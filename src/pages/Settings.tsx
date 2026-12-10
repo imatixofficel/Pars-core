@@ -1,0 +1,21 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useApp } from "@/store/app";
+import { ipc } from "@/lib/ipc";
+import { Seg, Switch } from "@/components/ui/menu";
+import { LANGS } from "@/i18n";
+
+const Row = ({ label, children, hint }: any) => <div className="flex items-center justify-between gap-4 border-b border-line py-3 last:border-0"><div className="min-w-0"><p className="text-sm">{label}</p>{hint && <p className="text-xs text-muted">{hint}</p>}</div><div className="shrink-0">{children}</div></div>;
+export default function Settings() {
+  const { t } = useTranslation(); const { settings: s, patch, version } = useApp(); const [msg, setMsg] = useState(""); const [rec, setRec] = useState(false);
+  const capture = (e: React.KeyboardEvent) => { e.preventDefault(); const k = e.key; if (["Control", "Shift", "Alt", "Meta"].includes(k)) return; const mods = [e.ctrlKey && "CommandOrControl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean); if (mods.length < 2) { setMsg("Use at least two modifiers (e.g. Ctrl+Alt+Shift+X)"); return; } void patch({ emergencyKey: [...mods, k.length === 1 ? k.toUpperCase() : k].join("+") }); setRec(false); setMsg(""); };
+  const sec = (title: string, children: any) => <section className="card p-4"><h2 className="mb-1 font-medium">{title}</h2>{children}</section>;
+  return (<div className="flex-1 overflow-y-auto p-6"><div className="mx-auto max-w-2xl space-y-5"><h1 className="text-xl font-semibold">{t("settings")}</h1>
+    {sec(t("settingsT.general"), <><Row label={t("settingsT.language")}><Seg value={s.lang} onChange={(l) => patch({ lang: l })} options={LANGS.map((l) => ({ v: l.code, label: l.label }))} /></Row><Row label={t("settingsT.theme")}><Seg value={s.theme} onChange={(v) => patch({ theme: v })} options={[{ v: "dark", label: t("settingsT.dark") }, { v: "light", label: t("settingsT.light") }]} /></Row><Row label={t("settingsT.autoUpdate")} hint={`v${version}`}><div className="flex items-center gap-2"><button className="btn-outline !py-1 text-xs" onClick={async () => setMsg(String(await ipc("updater:check")))}>{t("settingsT.checkUpdate")}</button><Switch checked={s.autoUpdate} onChange={(v) => patch({ autoUpdate: v })} /></div></Row><Row label={t("settingsT.modelsDir")} hint={s.modelsDir}><button className="btn-outline !py-1 text-xs" onClick={() => ipc("local:openDir")}>{t("openFolder")}</button></Row></>)}
+    {sec(t("settingsT.safety"), <><Row label={t("settingsT.maxSteps")}><input type="number" className="input !w-24 !py-1" value={s.maxSteps} onChange={(e) => patch({ maxSteps: +e.target.value })} /></Row><Row label={t("settingsT.maxMinutes")}><input type="number" className="input !w-24 !py-1" value={s.maxMinutes} onChange={(e) => patch({ maxMinutes: +e.target.value })} /></Row>
+      <Row label={t("settingsT.stopKey")} hint="Works even when the app is in the background"><button onKeyDown={rec ? capture : undefined} onClick={() => setRec(true)} onBlur={() => setRec(false)} className="btn-outline !py-1 font-mono text-xs" dir="ltr">{rec ? "press keys..." : s.emergencyKey}</button></Row>
+      <Row label={t("settingsT.shots")}><Switch checked={s.sendScreenshotsOnline} onChange={(v) => patch({ sendScreenshotsOnline: v })} /></Row><Row label={t("settingsT.mouse")}><Switch checked={s.stopOnMouseMove} onChange={(v) => patch({ stopOnMouseMove: v })} /></Row></>)}
+    {sec(t("settingsT.backup"), <><Row label={t("settingsT.export")}><button className="btn-outline !py-1 text-xs" onClick={async () => setMsg((await ipc("backup:export")) ? t("saved") : "")}>{t("settingsT.export")}</button></Row><Row label={t("settingsT.import")} hint="Restarts the app"><button className="btn-outline !py-1 text-xs" onClick={() => ipc("backup:import")}>{t("settingsT.import")}</button></Row>
+      <Row label={t("settingsT.wipeChats")}><button className="btn-danger !py-1 text-xs" onClick={() => confirm("?") && ipc("backup:wipe", "chats")}>{t("delete")}</button></Row><Row label={t("settingsT.wipeAll")} hint="Keys, chats, memory, models index"><button className="btn-danger !py-1 text-xs" onClick={() => confirm("Erase ALL Pars AI data?") && ipc("backup:wipe", "all")}>{t("delete")}</button></Row></>)}
+    {msg && <p className="text-sm text-muted" dir="auto">{msg}</p>}</div></div>);
+}

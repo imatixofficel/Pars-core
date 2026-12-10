@@ -1,0 +1,21 @@
+@import "@fontsource/inter/400.css"; @import "@fontsource/inter/500.css"; @import "@fontsource/inter/600.css";
+@import "@fontsource/vazirmatn/400.css"; @import "@fontsource/vazirmatn/500.css"; @import "@fontsource/vazirmatn/700.css";
+@import "@fontsource/poppins/500.css"; @import "@fontsource/noto-nastaliq-urdu/500.css";
+@tailwind base; @tailwind components; @tailwind utilities;
+:root { --accent: 258 94% 70%; --accent-fg: 0 0% 100%; --danger: 0 78% 62%; --ok: 152 60% 45%; }
+.dark { --bg: 240 8% 8%; --panel: 240 7% 10.5%; --card: 240 6% 14%; --line: 240 5% 21%; --fg: 0 0% 94%; --muted: 240 5% 62%; --shadow: 0 0% 0%; }
+:root:not(.dark) { --bg: 228 40% 97%; --panel: 0 0% 100%; --card: 0 0% 100%; --line: 228 20% 90%; --fg: 240 12% 10%; --muted: 240 6% 45%; --shadow: 240 30% 20%; }
+html, body, #root { height: 100%; } body { @apply bg-bg text-fg font-sans antialiased overflow-hidden; }
+[dir="rtl"] body, [dir="rtl"] { font-family: "Vazirmatn", "Inter", system-ui, sans-serif; }
+::-webkit-scrollbar { width: 8px; height: 8px; } ::-webkit-scrollbar-thumb { background: hsl(var(--line)); border-radius: 8px; }
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none; }
+.btn-primary { @apply btn bg-accent text-accent-fg hover:opacity-90; } .btn-ghost { @apply btn hover:bg-fg/5; } .btn-outline { @apply btn border border-line hover:bg-fg/5; } .btn-danger { @apply btn bg-danger/15 text-danger hover:bg-danger/25; }
+.input { @apply w-full rounded-lg border border-line bg-card px-3 py-2 text-sm outline-none focus:border-accent/70 placeholder:text-muted/70; }
+.card { @apply rounded-xl2 border border-line bg-card; } .chip { @apply inline-flex items-center rounded-md bg-fg/8 px-1.5 py-0.5 text-[11px] text-muted; }
+.prose-chat { @apply text-[15px] leading-8; } .prose-chat p { @apply my-2; } .prose-chat ul { @apply my-2 list-disc ps-6; } .prose-chat ol { @apply my-2 list-decimal ps-6; }
+.prose-chat h1,.prose-chat h2,.prose-chat h3 { @apply font-semibold mt-4 mb-2; } .prose-chat h1 { @apply text-xl; } .prose-chat h2 { @apply text-lg; }
+.prose-chat code:not(pre code) { @apply rounded bg-fg/10 px-1 py-0.5 text-[13px]; direction: ltr; unicode-bidi: isolate; }
+.prose-chat table { @apply my-3 w-full border-collapse text-sm; } .prose-chat th,.prose-chat td { @apply border border-line px-2 py-1; } .prose-chat a { @apply text-accent underline; }
+.prose-chat pre { direction: ltr; text-align: left; } .hljs-keyword,.hljs-built_in{color:#c792ea}.hljs-string{color:#a5d6a7}.hljs-comment{color:#7f8c9a}.hljs-number{color:#f78c6c}.hljs-title{color:#82aaff}
+@keyframes shimmer-x { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+.blur-in { animation: blurin .9s ease-out both; } @keyframes blurin { from { filter: blur(18px); opacity: .2; transform: scale(1.03) } to { filter: blur(0); opacity: 1; transform: none } }

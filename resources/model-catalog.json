@@ -1,0 +1,33 @@
+{
+  "_note": "Starting catalogue only. The app re-verifies every file URL with an HTTP HEAD request at runtime (status shown in the Model Hub) and the licence must be re-checked at the source before shipping. Names/files here were written without internet access and may be outdated.",
+  "text": [
+    { "id": "qwen2.5-coder-1.5b", "name": "Qwen2.5-Coder 1.5B", "family": "code", "sizeGB": 1.1, "minRamGB": 4, "vramGB": 0, "speed": 5, "iq": 3, "caps": ["code","chat"], "repo": "bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF", "file": "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf", "license": "Apache-2.0 (verify)" },
+    { "id": "qwen2.5-coder-3b", "name": "Qwen2.5-Coder 3B", "family": "code", "sizeGB": 2.1, "minRamGB": 6, "vramGB": 0, "speed": 4, "iq": 4, "caps": ["code","chat"], "repo": "bartowski/Qwen2.5-Coder-3B-Instruct-GGUF", "file": "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf", "license": "Qwen Research (verify)" },
+    { "id": "qwen2.5-coder-7b", "name": "Qwen2.5-Coder 7B", "family": "code", "sizeGB": 4.7, "minRamGB": 12, "vramGB": 6, "speed": 3, "iq": 4, "caps": ["code","chat"], "repo": "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF", "file": "qwen2.5-coder-7b-instruct-q4_k_m.gguf", "license": "Apache-2.0 (verify)" },
+    { "id": "llama3.2-1b", "name": "Llama 3.2 1B", "family": "chat", "sizeGB": 0.8, "minRamGB": 4, "vramGB": 0, "speed": 5, "iq": 2, "caps": ["chat"], "repo": "bartowski/Llama-3.2-1B-Instruct-GGUF", "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "license": "Llama 3.2 Community (verify)" },
+    { "id": "llama3.2-3b", "name": "Llama 3.2 3B", "family": "chat", "sizeGB": 2.0, "minRamGB": 6, "vramGB": 0, "speed": 4, "iq": 3, "caps": ["chat"], "repo": "bartowski/Llama-3.2-3B-Instruct-GGUF", "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf", "license": "Llama 3.2 Community (verify)" },
+    { "id": "gemma3-1b", "name": "Gemma 3 1B", "family": "chat", "sizeGB": 0.8, "minRamGB": 4, "vramGB": 0, "speed": 5, "iq": 2, "caps": ["chat"], "repo": "unsloth/gemma-3-1b-it-GGUF", "file": "gemma-3-1b-it-Q4_K_M.gguf", "license": "Gemma terms (verify)" },
+    { "id": "gemma3-4b", "name": "Gemma 3 4B", "family": "chat", "sizeGB": 2.5, "minRamGB": 8, "vramGB": 0, "speed": 3, "iq": 4, "caps": ["chat","vision"], "repo": "unsloth/gemma-3-4b-it-GGUF", "file": "gemma-3-4b-it-Q4_K_M.gguf", "license": "Gemma terms (verify)" },
+    { "id": "phi4-mini", "name": "Phi-4-mini", "family": "chat", "sizeGB": 2.5, "minRamGB": 8, "vramGB": 0, "speed": 3, "iq": 4, "caps": ["chat","code"], "repo": "unsloth/Phi-4-mini-instruct-GGUF", "file": "Phi-4-mini-instruct-Q4_K_M.gguf", "license": "MIT (verify)" }
+  ],
+  "image": [
+    { "id": "sd15", "name": "Stable Diffusion 1.5 (Q8)", "sizeGB": 1.8, "minRamGB": 8, "vramGB": 0, "speed": 3, "iq": 2, "repo": "second-state/stable-diffusion-v1-5-GGUF", "file": "stable-diffusion-v1-5-pruned-emaonly-Q8_0.gguf", "license": "CreativeML OpenRAIL-M (verify)" },
+    { "id": "sdxl-turbo", "name": "SDXL Turbo (Q8)", "sizeGB": 3.6, "minRamGB": 12, "vramGB": 6, "speed": 4, "iq": 3, "repo": "second-state/sdxl-turbo-GGUF", "file": "sd_xl_turbo_1.0_fp16-Q8_0.gguf", "license": "SAI Non-Commercial (verify)" },
+    { "id": "flux-schnell-q4", "name": "FLUX.1 schnell (Q4)", "sizeGB": 6.9, "minRamGB": 16, "vramGB": 8, "speed": 2, "iq": 5, "repo": "city96/FLUX.1-schnell-gguf", "file": "flux1-schnell-Q4_K_S.gguf", "license": "Apache-2.0 (verify) - also needs VAE + text encoders" }
+  ],
+  "audio": [
+    { "id": "whisper-tiny", "name": "Whisper tiny (STT)", "kind": "stt", "sizeGB": 0.08, "minRamGB": 2, "repo": "ggerganov/whisper.cpp", "file": "ggml-tiny.bin", "license": "MIT (verify)" },
+    { "id": "whisper-base", "name": "Whisper base (STT)", "kind": "stt", "sizeGB": 0.15, "minRamGB": 2, "repo": "ggerganov/whisper.cpp", "file": "ggml-base.bin", "license": "MIT (verify)" },
+    { "id": "whisper-small", "name": "Whisper small (STT)", "kind": "stt", "sizeGB": 0.49, "minRamGB": 4, "repo": "ggerganov/whisper.cpp", "file": "ggml-small.bin", "license": "MIT (verify)" },
+    { "id": "piper-en-amy", "name": "Piper en_US-amy (TTS)", "kind": "tts", "sizeGB": 0.06, "minRamGB": 2, "repo": "rhasspy/piper-voices", "file": "en/en_US/amy/medium/en_US-amy-medium.onnx", "extra": ["en/en_US/amy/medium/en_US-amy-medium.onnx.json"], "license": "verify" }
+  ],
+  "video": [
+    { "id": "ltx-video", "name": "LTX-Video (experimental)", "sizeGB": 9, "minRamGB": 32, "vramGB": 12, "unsupported": true, "note": "Not wired to a runtime yet. Use an API video provider (Studio > Video) or add ComfyUI support." }
+  ],
+  "runtimes": {
+    "llama": { "repo": "ggml-org/llama.cpp", "exe": "llama-server.exe" },
+    "sd": { "repo": "leejet/stable-diffusion.cpp", "exe": "sd.exe" },
+    "whisper": { "repo": "ggml-org/whisper.cpp", "exe": "whisper-cli.exe" },
+    "piper": { "repo": "rhasspy/piper", "exe": "piper.exe" }
+  }
+}
