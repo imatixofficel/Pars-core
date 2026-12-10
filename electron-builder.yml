@@ -1,17 +1,32 @@
 appId: ir.parsai.app
 productName: Pars AI
-directories: { output: release, buildResources: resources }
-files: [dist/**, dist-electron/**, package.json, resources/icon.png, resources/icon.ico, resources/model-catalog.json]
-asarUnpack: ["node_modules/better-sqlite3/**", "node_modules/@nut-tree-fork/**", "node_modules/@nut-tree/**"]
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+  - resources/icon.png
+  - resources/icon.ico
+  - resources/model-catalog.json
+asarUnpack:
+  - node_modules/better-sqlite3/**
+  - node_modules/@nut-tree-fork/**
+  - node_modules/@nut-tree/**
 win:
   icon: resources/icon.ico
-  target: [nsis, portable]
-  artifactName: Pars-AI-${version}-${arch}.${ext}
+  target:
+    - nsis
+    - portable
+  artifactName: "Pars-AI-${version}-${arch}.${ext}"
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: Pars-AI-Setup-${version}.${ext}
+  artifactName: "Pars-AI-Setup-${version}.${ext}"
   installerIcon: resources/icon.ico
   uninstallerIcon: resources/icon.ico
-portable: { artifactName: Pars-AI-Portable-${version}.${ext} }
-publish: { provider: github }
+portable:
+  artifactName: "Pars-AI-Portable-${version}.${ext}"
+publish:
+  provider: github
