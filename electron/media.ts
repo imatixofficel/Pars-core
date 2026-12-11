@@ -30,7 +30,7 @@ export async function generate(r: GenReq): Promise<GenCardState> {
     else if (r.source === "api") out = await apiVideo(r, aspect, ac.signal, push);
     else throw new Error("Local video generation is not implemented yet (LTX-Video needs a ComfyUI-class runtime). Choose an API video provider in Studio.");
     push({ progress: 100, estimated: false, status: "done", outputPath: out, label: "Done" });
-    if (Notification.isSupported()) new Notification({ title: "Pars AI", body: r.kind === "video" ? "Video is ready" : "Image is ready" }).show();
+    if (Notification.isSupported()) new Notification({ title: "PARS ai", body: r.kind === "video" ? "Video is ready" : "Image is ready" }).show();
   } catch (e: any) { const stopped = ac.signal.aborted; push({ status: stopped ? "canceled" : "error", error: stopped ? undefined : String(e.message || e), label: stopped ? "Canceled" : "Failed" }); }
   finally { gens.delete(id); endRun("gen:" + id); }
   return st;

@@ -48,11 +48,12 @@ export function registerIpc(registerEmergency: () => void, win: () => BrowserWin
   h("models:saveKey", (id: string, key: string) => saveKey(id, key.trim()));
   h("models:removeKey", (id: string) => removeKey(id));
   h("models:setBaseUrl", (id: string, url: string) => P.setBaseUrl(id, url));
-  h("models:addCustom", (p: any) => P.addCustom({ id: p.id || "custom-" + uid(), name: p.name, baseUrl: p.baseUrl, type: "openai", needsKey: !!p.needsKey }));
+  h("models:addCustom", (p: any) => { const id = p.id || "custom-" + uid(); P.addCustom({ id, name: String(p.name || "Custom API").trim(), baseUrl: String(p.baseUrl || "").trim().replace(/\/$/, ""), type: p.type === "anthropic" ? "anthropic" : "openai", needsKey: !!(p.key || p.needsKey) }); if (p.key) saveKey(id, String(p.key).trim()); if (p.model) P.addManualModel(id, String(p.model).trim()); return id; });
+  h("models:deleteCustom", (id: string) => { if (!String(id).startsWith("custom-")) throw new Error("Only custom providers can be deleted."); del("provider", id); del("modelcache", id); removeKey(id); return true; });
   h("models:test", (id: string) => P.testProvider(id));
   h("models:cached", () => P.allCachedModels());
   h("models:ping", async (pid: string, model: string) => P.pingModel(pid, model));
-  h("models:refreshAll", async () => { const out: any = {}; for (const p of P.providerStatus()) if (p.hasKey || (p.id === "zen")) { try { out[p.id] = (await P.fetchModels(p.id)).length; } catch (e: any) { out[p.id] = "error: " + String(e.message).slice(0, 120); } } if (kvGet("local:base")) { try { await P.fetchModels(P.LOCAL_PROVIDER_ID); } catch {} } return out; });
+  h("models:refreshAll", async () => { const out: any = {}; for (const p of P.providerStatus()) if (p.hasKey || p.id === "zen" || (p as any).custom) { try { out[p.id] = (await P.fetchModels(p.id)).length; } catch (e: any) { out[p.id] = "error: " + String(e.message).slice(0, 120); } } if (kvGet("local:base")) { try { await P.fetchModels(P.LOCAL_PROVIDER_ID); } catch {} } return out; });
   // ---- local models ----
   h("local:hardware", () => L.hardware());
   h("local:catalog", async () => { const hw = await L.hardware(); const c = L.loadCatalog(); return { hw, text: L.recommend(hw, c.text), image: L.recommend(hw, c.image), audio: L.recommend(hw, c.audio), video: c.video, note: c._note }; });

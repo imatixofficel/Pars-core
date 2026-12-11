@@ -1,5 +1,5 @@
 appId: ir.parsai.app
-productName: Pars AI
+productName: Pars ai
 directories:
   output: release
   buildResources: resources

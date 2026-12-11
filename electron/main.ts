@@ -25,7 +25,7 @@ function hardenNav(w: BrowserWindow) {
   w.webContents.on("will-navigate", (e, u) => { if (!u.startsWith(DEV || "file://")) e.preventDefault(); });
 }
 function createWindow() {
-  win = new BrowserWindow({ width: 1280, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: "#15151a", title: "Pars AI", icon: path.join(__dirname, "../resources/icon.png"), webPreferences: webPrefs });
+  win = new BrowserWindow({ width: 1280, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: "#15151a", title: "Pars ai", icon: path.join(__dirname, "../resources/icon.png"), webPreferences: webPrefs });
   Menu.setApplicationMenu(null); hardenNav(win); win.loadURL(url("")); win.once("ready-to-show", () => win!.show());
   win.on("closed", () => { win = undefined; overlay?.close(); cursorWin?.close(); });
 }

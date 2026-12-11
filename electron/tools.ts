@@ -13,8 +13,9 @@ import { createFile } from "./docs-create";
 import { addMemory, removeMemory, listMemory, search as projectSearch } from "./rag";
 import { mcpTools, callMcp } from "./mcp";
 import { generate } from "./media";
+import { makeBrowserTools } from "./agent-browser";
 
-export interface ToolCtx extends PCtx { run: Run; msgId: string; isLocal: boolean; projectId?: string; groups: Record<string, boolean>; shotAllowed?: boolean }
+export interface ToolCtx extends PCtx { run: Run; msgId: string; isLocal: boolean; projectId?: string; groups: Record<string, boolean>; shotAllowed?: boolean; agent?: { name: string } }
 export interface ToolResult { text: string; images?: string[] }
 interface Tool { spec: ToolSpec; group: string; run: (a: any, c: ToolCtx) => Promise<string | ToolResult> }
 
@@ -99,12 +100,17 @@ const tools: Tool[] = [
     run: async (a, c) => { const d = JSON.parse(kvGet("studio:" + kind) || "null"); if (!d) throw new Error(`No ${kind} model chosen yet. Open Studio and pick one.`); const g = await generate({ kind, prompt: a.prompt, aspect: a.aspect, chatId: c.chatId, msgId: c.msgId, ...d }); return g.status === "done" ? `Generated: ${g.outputPath}` : `Generation ${g.status}: ${g.error || ""}`; } })),
 ];
 
+const AB = makeBrowserTools({ need, guard });
+const AB_NAMES = new Set(AB.specs.map((s) => s.name));
 export const GROUPS = ["ask", "web", "code", "docs", "memory", "projects", "files", "browser", "apps", "screen", "media", "mcp"];
 export async function toolSpecs(groups: Record<string, boolean>): Promise<ToolSpec[]> {
-  const on = (g: string) => g === "ask" || groups[g] !== false; const base = tools.filter((t) => on(t.group)).map((t) => t.spec);
-  const mcp = on("mcp") ? (await mcpTools()).map((m) => m.spec) : []; return [...base, ...mcp];
+  const on = (g: string) => g === "ask" || groups[g] !== false; const base = tools.filter((t) => on(t.group) && !AB_NAMES.has(t.spec.name)).map((t) => t.spec);
+  const br = on("browser") ? AB.specs : [];
+  const mcp = on("mcp") ? (await mcpTools()).map((m) => m.spec) : []; return [...base, ...br, ...mcp];
 }
 export async function executeTool(name: string, args: any, c: ToolCtx): Promise<ToolResult> {
+  const br = await AB.run(name, args || {}, c);
+  if (br !== undefined) return typeof br === "string" ? { text: redact(br) } : { ...br, text: redact(br.text) };
   const t = tools.find((x) => x.spec.name === name);
   if (t) { const r = await t.run(args || {}, c); return typeof r === "string" ? { text: redact(r) } : { ...r, text: redact(r.text) }; }
   const m = (await mcpTools()).find((x) => x.spec.name === name);

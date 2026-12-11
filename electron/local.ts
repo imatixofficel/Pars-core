@@ -63,9 +63,25 @@ export const runtimeExe = (rt: string) => { const c = loadCatalog().runtimes?.[r
 export async function ensureRuntime(rt: "llama" | "sd" | "whisper" | "piper"): Promise<string> {
   const have = runtimeExe(rt); if (have) return have; if (process.platform !== "win32") throw new Error("Local runtimes are downloaded for Windows only.");
   const cfg = loadCatalog().runtimes[rt]; const hw = await hardware();
-  const rel: any = await (await fetch(`https://api.github.com/repos/${cfg.repo}/releases/latest`, { headers: { "user-agent": "pars-ai" } })).json();
-  const names: string[] = (rel.assets || []).map((a: any) => a.name); const pick = RT_PICK[rt](names, hw); if (!pick) throw new Error(`No suitable Windows build found in ${cfg.repo} latest release.`);
-  const url = rel.assets.find((a: any) => a.name === pick).browser_download_url; const zip = path.join(dir("runtimes", "_dl"), pick);
+  let pick: string | undefined, url: string | undefined, why = "";
+  try {
+    const res = await fetch(`https://api.github.com/repos/${cfg.repo}/releases?per_page=15`, { headers: { "user-agent": "pars-ai", accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) why = `GitHub API HTTP ${res.status}` + (res.status === 403 || res.status === 429 ? " (rate limit or blocked - try later or use a VPN)" : "");
+    else {
+      const rels: any[] = await res.json();
+      for (const rel of rels) {
+        if (rel.draft) continue;
+        const names: string[] = (rel.assets || []).map((a: any) => a.name); const p = RT_PICK[rt](names, hw);
+        if (p) { pick = p; url = rel.assets.find((a: any) => a.name === p).browser_download_url; break; }
+      }
+    }
+  } catch (e: any) { why = e.message || String(e); }
+  if (!url && rt === "llama") { // pinned fallback build
+    const gpu = hw.vramGB > 0 || /nvidia|amd|radeon/i.test(hw.gpu); pick = `llama-b10082-bin-win-${gpu ? "vulkan" : "cpu"}-x64.zip`;
+    url = `https://github.com/ggml-org/llama.cpp/releases/download/b10082/${pick}`;
+  }
+  if (!url || !pick) throw new Error(`No suitable Windows build found in ${cfg.repo}. ${why}`.trim());
+  const zip = path.join(dir("runtimes", "_dl"), pick);
   await download("rt:" + rt, url, zip, `${rt} runtime`);
   const target = dir("runtimes", rt); const AdmZip = (await import("adm-zip")).default; new AdmZip(zip).extractAllTo(target, true); try { fs.unlinkSync(zip); } catch {}
   const exe = runtimeExe(rt); if (!exe) throw new Error(`${cfg.exe} not found after extraction.`); return exe;
@@ -74,13 +90,32 @@ export async function ensureRuntime(rt: "llama" | "sd" | "whisper" | "piper"): P
 // ---- llama-server lifecycle ----
 let llama: ChildProcess | undefined;
 export const stopLlama = () => { try { llama?.kill(); } catch {} llama = undefined; kvDel("local:base"); kvDel("local:model"); broadcast("local:state", { running: false }); };
+type Try = { ok: true; base: string } | { ok: false; log: string; stopped?: boolean };
+async function tryStart(exe: string, args: string[], port: number, modelId: string): Promise<Try> {
+  let log = ""; let exited = false; const child = spawn(exe, args, { cwd: path.dirname(exe), windowsHide: true }); llama = child;
+  child.stderr?.on("data", (d) => (log = (log + d).slice(-3000))); child.stdout?.on("data", (d) => (log = (log + d).slice(-3000)));
+  child.on("error", (e) => { log += "\n" + e.message; exited = true; });
+  child.on("exit", () => { exited = true; if (llama === child) { llama = undefined; kvDel("local:base"); broadcast("local:state", { running: false }); } });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 240; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (llama !== child) return { ok: false, log, stopped: !exited };
+    if (exited) return { ok: false, log };
+    try { if ((await fetch(base + "/health")).ok) { kvSet("local:base", base + "/v1"); kvSet("local:model", modelId); broadcast("local:state", { running: true, modelId }); return { ok: true, base }; } } catch {}
+  }
+  try { child.kill(); } catch {} return { ok: false, log: log + "\n(the model did not finish loading within 4 minutes)" };
+}
 export async function startLlama(modelId: string): Promise<string> {
   const m = get<InstalledModel>("localmodel", modelId); if (!m) throw new Error("Model is not installed."); stopLlama();
-  const exe = await ensureRuntime("llama"); const hw = await hardware(); const port = 18000 + Math.floor(Math.random() * 1000);
-  const gpu = /vulkan/i.test(exe) || hw.vramGB > 0; const args = ["-m", m.path, "--host", "127.0.0.1", "--port", String(port), "-c", "4096", "--jinja", ...(gpu ? ["-ngl", "99"] : [])];
-  llama = spawn(exe, args, { cwd: path.dirname(exe), windowsHide: true }); let log = ""; llama.stderr?.on("data", (d) => (log = (log + d).slice(-3000))); llama.on("exit", () => { llama = undefined; kvDel("local:base"); broadcast("local:state", { running: false }); });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 180; i++) { await new Promise((r) => setTimeout(r, 1000)); if (!llama) throw new Error("llama-server exited:\n" + log); try { if ((await fetch(base + "/health")).ok) { kvSet("local:base", base + "/v1"); kvSet("local:model", modelId); broadcast("local:state", { running: true, modelId }); return base; } } catch {} }
-  stopLlama(); throw new Error("llama-server did not become ready in 3 minutes.\n" + log);
+  const exe = await ensureRuntime("llama"); const hw = await hardware();
+  const gpu = /vulkan|cuda|hip/i.test(exe) || hw.vramGB > 0; const ngl = gpu ? ["-ngl", "99"] : [];
+  // try the best settings first, then simpler ones (older/newer llama.cpp builds, low memory GPUs)
+  const attempts: string[][] = [[...ngl, "--jinja", "-c", "4096"], [...ngl, "-c", "4096"], ["-c", "2048"]]; let last = "";
+  for (const extra of attempts) {
+    const port = 18000 + Math.floor(Math.random() * 1000);
+    const r = await tryStart(exe, ["-m", m.path, "--host", "127.0.0.1", "--port", String(port), ...extra], port, modelId);
+    if (r.ok) return r.base; if (r.stopped) throw new Error("Stopped"); last = r.log;
+  }
+  throw new Error("llama-server could not load this model (tried 3 different settings).\nThe model may be too big for your memory, or the file may be damaged - delete it and install again.\n" + last.slice(-1200));
 }
 void uid;

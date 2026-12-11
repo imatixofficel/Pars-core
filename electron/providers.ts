@@ -71,10 +71,16 @@ export async function fetchModels(providerId: string): Promise<ModelInfo[]> {
   // diff against last fetch -> mark removed models clearly (instead of a vague error later)
   const prev = get<{ id: string; models: ModelInfo[] }>("modelcache", providerId)?.models || [];
   const ids = new Set(out.map((m) => m.id));
-  const removed = prev.filter((m) => !ids.has(m.id) && m.status !== "removed").map((m) => ({ ...m, status: "removed" as const }));
-  const merged = [...out, ...removed.slice(0, 50)];
+  const manual = prev.filter((m) => (m as any).manual && !ids.has(m.id));
+  const removed = prev.filter((m) => !ids.has(m.id) && m.status !== "removed" && !(m as any).manual).map((m) => ({ ...m, status: "removed" as const }));
+  const merged = [...out, ...manual, ...removed.slice(0, 50)];
   put("modelcache", { id: providerId, models: merged });
   return merged;
+}
+/** Lets the user type a model id by hand (useful for custom endpoints that have no /models list). */
+export function addManualModel(providerId: string, modelId: string) {
+  const prev = cachedModels(providerId); if (prev.some((m) => m.id === modelId)) return;
+  put("modelcache", { id: providerId, models: [...prev, { id: modelId, providerId, name: modelId, kind: "api", tag: "Paid", ...guessScores(modelId), caps: caps(modelId), status: "ok", privacyNote: true, manual: true } as any] });
 }
 export const cachedModels = (providerId: string) => get<{ models: ModelInfo[] }>("modelcache", providerId)?.models || [];
 export const allCachedModels = () => list<{ id: string; models: ModelInfo[] }>("modelcache").flatMap((c) => c.models);

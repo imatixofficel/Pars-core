@@ -1,5 +1,5 @@
 import { Markdown } from "@/components/MessageView";
-const DOC = `# Pars AI — راهنمای سریع
+const DOC = `# PARS ai — راهنمای سریع
 
 ## ۱. شروع
 - در **مرکز مدل‌ها** یک سرویس آنلاین رایگان (Gemini / OpenRouter / Groq …) را با کلید خودت وصل کن، یا یک مدل **محلی** نصب و اجرا کن.

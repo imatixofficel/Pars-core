@@ -75,7 +75,18 @@ export async function browserPage(allowedDomains: string[], blocked: string[]) {
   }
   const c = await ctxP; page = c.pages()[0] || (await c.newPage()); return page;
 }
-export async function closeBrowser() { try { const c = await ctxP; await c?.close(); } catch {} ctxP = undefined; page = undefined; }
+const agentPages = new Map<string, any>();
+export async function closeBrowser() { try { const c = await ctxP; await c?.close(); } catch {} ctxP = undefined; page = undefined; agentPages.clear(); }
+/** One separate browser WINDOW per agent. Playwright drives it with synthetic events, so the user's real mouse is never touched. */
+export async function agentPage(key: string, allowedDomains: string[], blocked: string[]) {
+  const first = await browserPage(allowedDomains, blocked);
+  if (key === "main") return first;
+  const old = agentPages.get(key); if (old && !old.isClosed()) return old;
+  const c = await ctxP!; const waitNew = c.waitForEvent("page", { timeout: 10000 }); let pg: any;
+  try { const cdp = await c.newCDPSession(first); await cdp.send("Target.createTarget", { url: "about:blank", newWindow: true }); pg = await waitNew; }
+  catch { waitNew.catch(() => {}); pg = await c.newPage(); }
+  agentPages.set(key, pg); return pg;
+}
 export const BANK_PM_DOMAINS = ["paypal.com", "bitwarden.com", "1password.com", "lastpass.com", "mail.google.com", "outlook.live.com", "outlook.office.com", "bank", "mellat", "melli", "saman", "parsian", "shaparak.ir", "zarinpal.com", "idpay.ir"];
 export function domainBlocked(url: string) { try { const h = new URL(url).hostname; return getSettings().blockedDomains.some((b) => h.endsWith(b)) ? "user blocklist" : BANK_PM_DOMAINS.some((b) => h.includes(b)) ? "banking / mail / password-manager" : undefined; } catch { return "invalid url"; } }
 void addLog;

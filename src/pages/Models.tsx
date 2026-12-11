@@ -12,7 +12,7 @@ function Provider({ p, models, reload }: { p: any; models: any[]; reload: () => 
   const mine = models.filter((m) => m.providerId === p.id); const wrap = async (f: () => Promise<any>) => { setBusy(true); try { await f(); } catch (e: any) { setMsg(e.message); } setBusy(false); };
   return (
     <div className="card space-y-3 p-4">
-      <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.freeTier && <span className="chip !bg-ok/15 !text-ok">free tier</span>}{p.hasKey && <span className="chip !bg-accent/15 !text-accent">key saved</span>}<div className="flex-1" />{p.keyUrl && <button className="btn-ghost !py-1 text-xs" onClick={() => ipc("files:openExternal", p.keyUrl)}><ExternalLink size={13} />Get key</button>}</div>
+      <div className="flex flex-wrap items-center gap-2"><b>{p.name}</b>{p.freeTier && <span className="chip !bg-ok/15 !text-ok">free tier</span>}{p.hasKey && <span className="chip !bg-accent/15 !text-accent">key saved</span>}<div className="flex-1" />{p.custom && <button className="btn-ghost !py-1 text-xs text-danger" title="Delete this API" onClick={async () => { await ipc("models:deleteCustom", p.id); reload(); }}><Trash2 size={13} /></button>}{p.keyUrl && <button className="btn-ghost !py-1 text-xs" onClick={() => ipc("files:openExternal", p.keyUrl)}><ExternalLink size={13} />Get key</button>}</div>
       {p.note && <p className="text-xs text-muted">{p.note}</p>}
       {p.baseUrl.includes("{ACCOUNT_ID}") || p.custom ? <input dir="ltr" className="input !py-1.5 text-xs" value={url} onChange={(e) => setUrl(e.target.value)} onBlur={() => ipc("models:setBaseUrl", p.id, url)} /> : null}
       <div className="flex gap-2"><input dir="ltr" type="password" className="input !py-1.5 text-xs" placeholder={p.hasKey ? "••••••••••••" : "API key"} value={key} onChange={(e) => setKey(e.target.value)} />
@@ -45,17 +45,25 @@ function LocalTab() {
     <Section title="Text / Code" kind="text" items={cat.text} /><Section title="Image" kind="image" items={cat.image} /><Section title="Audio" kind="audio" items={cat.audio} /><Section title="Video" kind="video" items={cat.video} /></div>);
 }
 export default function Models() {
-  const { t } = useTranslation(); const [tab, setTab] = useState("free"); const [prov, setProv] = useState<any[]>([]); const { models, refreshModels, settings, patch } = useApp(); const [add, setAdd] = useState(false); const [cu, setCu] = useState({ name: "", baseUrl: "", needsKey: true });
+  const { t } = useTranslation(); const [tab, setTab] = useState("free"); const [prov, setProv] = useState<any[]>([]); const { models, refreshModels, settings, patch } = useApp(); const [add, setAdd] = useState(false); const [cu, setCu] = useState({ name: "", baseUrl: "", key: "", type: "openai", model: "" }); const [addErr, setAddErr] = useState(""); const [adding, setAdding] = useState(false);
   const reload = async () => { setProv(await ipc("models:providers")); await refreshModels(); }; useEffect(() => { void reload(); }, []);
   const free = prov.filter((p) => p.freeTier || p.id === "zen"); const api = prov.filter((p) => !p.freeTier && p.id !== "zen");
   return (
     <div className="flex-1 overflow-y-auto p-6"><div className="mx-auto max-w-4xl space-y-5">
       <div className="flex flex-wrap items-center gap-3"><h1 className="text-xl font-semibold">{t("models")}</h1><Seg value={tab} onChange={setTab} options={[{ v: "free", label: t("free") + " (online)" }, { v: "api", label: "API" }, { v: "local", label: t("local") }]} /><div className="flex-1" />
         <Seg value={settings.routerPriority} onChange={(v) => patch({ routerPriority: v })} options={[{ v: "local", label: t("settingsT.prefLocal") }, { v: "online", label: t("settingsT.prefOnline") }]} />
-        <button className="btn-outline !py-1 text-xs" onClick={async () => { await ipc("models:refreshAll"); await reload(); }}><RefreshCw size={13} /></button></div>
+        <button className="btn-primary !py-1 text-xs" onClick={() => setAdd(true)}><Plus size={13} />Custom API</button><button className="btn-outline !py-1 text-xs" onClick={async () => { await ipc("models:refreshAll"); await reload(); }}><RefreshCw size={13} /></button></div>
       {tab === "free" && <><p className="text-sm text-muted">Pick a provider, create a free key on its site, paste it here. The Auto router then uses the free models and falls back when one is rate limited or removed.</p><div className="grid gap-4 md:grid-cols-2">{free.map((p) => <Provider key={p.id} p={p} models={models} reload={reload} />)}</div></>}
       {tab === "api" && <><div className="grid gap-4 md:grid-cols-2">{api.map((p) => <Provider key={p.id} p={p} models={models} reload={reload} />)}</div><button className="btn-outline" onClick={() => setAdd(true)}><Plus size={14} />Custom OpenAI-compatible endpoint</button></>}
       {tab === "local" && <LocalTab />}
-      <Modal open={add} onClose={() => setAdd(false)} title="Custom provider"><div className="space-y-3"><input className="input" placeholder={t("name")} value={cu.name} onChange={(e) => setCu({ ...cu, name: e.target.value })} /><input dir="ltr" className="input" placeholder="https://host/v1" value={cu.baseUrl} onChange={(e) => setCu({ ...cu, baseUrl: e.target.value })} /><button className="btn-primary w-full" onClick={async () => { await ipc("models:addCustom", cu); setAdd(false); reload(); }}>{t("add")}</button></div></Modal>
+      <Modal open={add} onClose={() => setAdd(false)} title="Custom API"><div className="space-y-3">
+        <input className="input" placeholder={t("name") + " (e.g. My server)"} value={cu.name} onChange={(e) => setCu({ ...cu, name: e.target.value })} />
+        <input dir="ltr" className="input" placeholder="Base URL  https://host/v1" value={cu.baseUrl} onChange={(e) => setCu({ ...cu, baseUrl: e.target.value })} />
+        <input dir="ltr" type="password" className="input" placeholder="API key" value={cu.key} onChange={(e) => setCu({ ...cu, key: e.target.value })} />
+        <div className="flex gap-2"><select className="input !w-44" value={cu.type} onChange={(e) => setCu({ ...cu, type: e.target.value })}><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic-style</option></select>
+          <input dir="ltr" className="input" placeholder="Model name (optional, if the list is empty)" value={cu.model} onChange={(e) => setCu({ ...cu, model: e.target.value })} /></div>
+        <p className="text-xs text-muted">Works with any server that speaks the OpenAI chat API (LM Studio, Ollama, vLLM, OpenRouter-like gateways...). The key is stored encrypted. Its models are shown under its own name everywhere.</p>
+        {addErr && <p className="break-words text-xs text-danger" dir="auto">{addErr}</p>}
+        <button className="btn-primary w-full" disabled={!cu.baseUrl || adding} onClick={async () => { setAdding(true); setAddErr(""); try { const id = await ipc("models:addCustom", cu); setCu({ name: "", baseUrl: "", key: "", type: "openai", model: "" }); setTab("api"); const r = await ipc("models:test", id).catch((e: any) => ({ ok: false, message: e.message })); await reload(); if (!r.ok && !cu.model) setAddErr("Saved, but the model list could not be loaded: " + r.message + " - type a model name and add again."); else setAdd(false); } catch (e: any) { setAddErr(e.message); } setAdding(false); }}>{adding ? "..." : t("add")}</button></div></Modal>
     </div></div>);
 }
