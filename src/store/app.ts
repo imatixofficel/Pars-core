@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from "../../shared/types";
 import { ipc, on } from "@/lib/ipc";
 import i18n, { dirOf } from "@/i18n";
 
-export type Page = "chat" | "models" | "studio" | "agents" | "projects" | "access" | "tools" | "settings" | "docs" | "files";
+export type Page = "chat" | "models" | "studio" | "agents" | "projects" | "access" | "tools" | "settings" | "docs" | "files" | "mymodel" | "voice";
 interface App {
   ready: boolean; settings: Settings; hardware?: Hardware; recommended: string[]; version: string;
   page: Page; sidebarCollapsed: boolean; paletteOpen: boolean; artifact: { code: string; lang: string } | null;

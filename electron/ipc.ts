@@ -11,6 +11,7 @@ import * as A from "./permissions";
 import * as Ctl from "./control";
 import { getLogs, clearLogs, addLog } from "./log";
 import * as AG from "./agents-store";
+import { getPrograms, scanPrograms, allowFolder } from "./studio";
 import { runTeam, say, teamEvents } from "./agents";
 import * as R from "./rag";
 import * as MC from "./mcp";
@@ -58,7 +59,7 @@ export function registerIpc(registerEmergency: () => void, win: () => BrowserWin
   h("local:hardware", () => L.hardware());
   h("local:catalog", async () => { const hw = await L.hardware(); const c = L.loadCatalog(); return { hw, text: L.recommend(hw, c.text), image: L.recommend(hw, c.image), audio: L.recommend(hw, c.audio), video: c.video, note: c._note }; });
   h("local:verify", (kind: string, id: string) => { const m = L.loadCatalog()[kind].find((x: any) => x.id === id); return L.verifyEntry(m); });
-  h("local:install", async (kind: "text" | "image" | "audio", id: string) => { const m = L.loadCatalog()[kind].find((x: any) => x.id === id); if (!m || m.unsupported) throw new Error("Not available"); await L.installModel(kind, m); return true; });
+  h("local:install", async (kind: "text" | "image" | "audio", id: string) => { const m = L.loadCatalog()[kind].find((x: any) => x.id === id); if (!m || m.unsupported) throw new Error("Not available"); await L.installModel(kind, m); if (kind === "image" && !kvGet("studio:image")) kvSet("studio:image", JSON.stringify({ source: "local" })); if (kind === "audio") { const k = /whisper/i.test(m.name || m.id || "") ? "stt" : "tts"; if (!kvGet("studio:" + k)) kvSet("studio:" + k, JSON.stringify({ source: "local" })); } return true; });
   h("local:cancel", (id: string) => L.cancelDownload(id));
   h("local:remove", (id: string) => L.removeModel(id));
   h("local:installed", () => L.installed());
@@ -86,7 +87,8 @@ export function registerIpc(registerEmergency: () => void, win: () => BrowserWin
   h("control:stop", () => Ctl.emergencyStop("button")); h("control:pause", () => Ctl.pauseAll()); h("control:resume", () => Ctl.resumeAll());
   h("control:state", () => ({ controlling: Ctl.anyControlling(), paused: [...Ctl.runs.values()].some((r) => r.paused), runs: [...Ctl.runs.values()].map((r) => ({ id: r.id, label: r.label, steps: r.steps })) }));
   // ---- agents / teams ----
-  h("agents:list", () => AG.listAgents()); h("agents:save", (a: any) => AG.saveAgent(a)); h("agents:delete", (id: string) => AG.deleteAgent(id)); h("agents:duplicate", (id: string) => AG.duplicateAgent(id));
+  h("agents:list", () => AG.listAgents()); h("agents:save", (a: any) => { const r = AG.saveAgent(a); if (a.workFolder) allowFolder(a.workFolder); return r; });
+  h("programs:get", () => getPrograms()); h("programs:scan", () => scanPrograms()); h("agents:delete", (id: string) => AG.deleteAgent(id)); h("agents:duplicate", (id: string) => AG.duplicateAgent(id));
   h("teams:list", () => AG.listTeams()); h("teams:save", (t: any) => AG.saveTeam(t)); h("teams:delete", (id: string) => AG.deleteTeam(id));
   h("team:run", (teamId: string, project: string) => { void runTeam(teamId, project).catch(() => {}); return true; }); h("team:say", (runId: string, t: string) => say(runId, t)); h("team:events", (id: string) => teamEvents(id));
   h("files:avatar", async () => { const r = await dialog.showOpenDialog({ filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }], properties: ["openFile"] }); if (r.canceled) return; const b = fs.readFileSync(r.filePaths[0]); return `data:image/${path.extname(r.filePaths[0]).slice(1).replace("jpg", "jpeg")};base64,${b.toString("base64")}`; });

@@ -26,7 +26,7 @@ async function glide(x1: number, y1: number, run: Run, tag?: string) {
   // curved path: two control points pushed sideways, like a hand arc; Fitts-style duration
   const nx = -(y1 - y0) / dist, ny = (x1 - x0) / dist; const bend = rnd(-0.18, 0.18) * dist;
   const c1 = { x: x0 + (x1 - x0) * 0.3 + nx * bend, y: y0 + (y1 - y0) * 0.3 + ny * bend }, c2 = { x: x0 + (x1 - x0) * 0.75 + nx * bend * 0.5, y: y0 + (y1 - y0) * 0.75 + ny * bend * 0.5 };
-  const ms = Math.min(1500, 280 + dist * 0.55 + rnd(0, 180)); const steps = Math.max(12, Math.round(ms / 16)); let last = { x: x0, y: y0 }; const guard = getSettings().stopOnMouseMove;
+  const ms = Math.min(650, 110 + dist * 0.22 + rnd(0, 50)); const steps = Math.max(8, Math.round(ms / 12)); let last = { x: x0, y: y0 }; const guard = getSettings().stopOnMouseMove;
   for (let i = 1; i <= steps; i++) {
     if (run.ac.signal.aborted) throw new Error("Stopped"); if (run.paused) await sleep(100, run);
     const t = ease(i / steps); const jx = i < steps ? rnd(-0.8, 0.8) : 0, jy = i < steps ? rnd(-0.8, 0.8) : 0; const x = Math.round(bez(x0, c1.x, c2.x, x1, t) + jx), y = Math.round(bez(y0, c1.y, c2.y, y1, t) + jy);
@@ -40,12 +40,12 @@ export async function moveTo(x: number, y: number, run: Run, tag = "Pars AI") {
   const p = physicalSize(); x = Math.max(0, Math.min(p.w - 1, x)); y = Math.max(0, Math.min(p.h - 1, y));
   const n = await N(); const here = await n.mouse.getPosition(); const dist = Math.hypot(x - here.x, y - here.y);
   if (dist > 350 && Math.random() < 0.35) { const a = Math.atan2(y - here.y, x - here.x), o = rnd(6, 16); await glide(x + Math.cos(a) * o, y + Math.sin(a) * o, run, tag); await sleep(rnd(60, 140), run); }
-  await glide(x, y, run, tag); await sleep(rnd(90, 260), run);
+  await glide(x, y, run, tag); await sleep(rnd(25, 80), run);
 }
 export async function click(button: "left" | "right" | "double", run: Run) {
   const n = await N(); const b = button === "right" ? n.Button.RIGHT : n.Button.LEFT; const times = button === "double" ? 2 : 1; const p = await n.mouse.getPosition();
-  for (let i = 0; i < times; i++) { await n.mouse.pressButton(b); show(p.x, p.y, { click: true }); await sleep(rnd(45, 110), run); await n.mouse.releaseButton(b); if (i + 1 < times) await sleep(rnd(70, 130), run); }
-  await sleep(rnd(120, 320), run);
+  for (let i = 0; i < times; i++) { await n.mouse.pressButton(b); show(p.x, p.y, { click: true }); await sleep(rnd(20, 55), run); await n.mouse.releaseButton(b); if (i + 1 < times) await sleep(rnd(40, 80), run); }
+  await sleep(rnd(60, 150), run);
 }
 export async function drag(x1: number, y1: number, x2: number, y2: number, run: Run) {
   const n = await N(); await moveTo(x1, y1, run); await n.mouse.pressButton(n.Button.LEFT); show(x1, y1, { click: true }); await sleep(rnd(80, 160), run);
@@ -59,7 +59,7 @@ export async function typeText(text: string, run: Run) {
   const n = await N(); const p = await n.mouse.getPosition(); show(p.x, p.y, { typing: true });
   const chunks = text.match(/[\x20-\x7e]+|[^\x20-\x7e]+/g) || [];
   for (const c of chunks) {
-    if (/^[\x20-\x7e]+$/.test(c)) { for (const ch of c) { if (run.ac.signal.aborted) throw new Error("Stopped"); await n.keyboard.type(ch); await sleep(rnd(35, 120) + (/[ .,]/.test(ch) ? rnd(20, 120) : 0), run); } }
+    if (/^[\x20-\x7e]+$/.test(c)) { for (const ch of c) { if (run.ac.signal.aborted) throw new Error("Stopped"); await n.keyboard.type(ch); await sleep(rnd(12, 45) + (/[ .,]/.test(ch) ? rnd(10, 40) : 0), run); } }
     else { const old = clipboard.readText(); clipboard.writeText(c); await sleep(80, run); await n.keyboard.pressKey(n.Key.LeftControl, n.Key.V); await n.keyboard.releaseKey(n.Key.LeftControl, n.Key.V); await sleep(rnd(150, 300), run); clipboard.writeText(old); }
   }
   show(p.x, p.y, { typing: false }); await sleep(rnd(150, 350), run);

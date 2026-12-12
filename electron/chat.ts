@@ -1,7 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { Attachment, Chat, ChatEvent, Msg } from "../shared/types";
 import { put, list, get, del, uid, getSettings, kvGet } from "./db";
 import { emitChat } from "./bus";
-import { streamChat, HttpError, allCachedModels, localBase, LOCAL_PROVIDER_ID, type ToolSpec } from "./providers";
+import { streamChat, HttpError, allCachedModels, localBase, LOCAL_PROVIDER_ID, fetchModels, type ToolSpec } from "./providers";
+import { startLlama, installed as installedLocal } from "./local";
+import { studioPrompt, allowFolder } from "./studio";
 import { toolSpecs, executeTool, type ToolCtx } from "./tools";
 import { startRun, endRun, checkpoint, runs, type Run } from "./control";
 import { endRunGrants, parseAccessCommand, PermissionError } from "./permissions";
@@ -58,7 +62,7 @@ function trimHistory(h: Msg[], max = 40): Msg[] {
 }
 const ASK_FALLBACK = `\nThis model has no native tool calling. If you need information from the user, output ONLY a fenced block:\n\`\`\`ask_user\n{"questions":[{"question":"...","type":"single_select","options":["a","b"]}]}\n\`\`\`\nand stop.`;
 
-export interface LoopOpts { chatId: string; runId: string; run: Run; history: Msg[]; system: string; cands: Candidate[]; groups: Record<string, boolean>; projectId?: string; maxSteps?: number; persist?: boolean; onMsg?: (m: Msg) => void; agent?: { name: string } }
+export interface LoopOpts { chatId: string; runId: string; run: Run; history: Msg[]; system: string; cands: Candidate[]; groups: Record<string, boolean>; projectId?: string; maxSteps?: number; persist?: boolean; onMsg?: (m: Msg) => void; agent?: { name: string; id?: string } }
 export interface LoopResult { text: string; tokens: number; msgs: Msg[] }
 
 /** The shared agent loop: stream -> tool calls -> permission checks -> repeat. Used by chat, agents, teams and scheduled tasks. */
@@ -118,25 +122,33 @@ export async function runLoop(o: LoopOpts): Promise<LoopResult> {
   return { text: finalText, tokens: totalTokens, msgs: produced };
 }
 
-export async function send(p: { chatId: string; text: string; attachments?: Attachment[]; modelId?: string; groups?: Record<string, boolean>; agentId?: string }) {
+const IMG_RE = /(عکس|تصویر|نقاشی|لوگو|پوستر).{0,60}(بساز|بکش|درست کن|تولید کن|طراحی کن)|(بساز|بکش|تولید کن|درست کن|طراحی کن).{0,14}(عکس|تصویر|نقاشی|لوگو|پوستر)|\b(generate|create|make|draw|paint|design)\b.{0,25}\b(image|picture|photo|illustration|logo|poster)\b/i;
+export async function send(p: { chatId: string; text: string; attachments?: Attachment[]; modelId?: string; groups?: Record<string, boolean>; agentId?: string; voice?: boolean }) {
   let chat = get<Chat>("chat", p.chatId);
   if (!chat) chat = saveChat({ id: p.chatId, title: p.text.slice(0, 40) || "New chat", ts: Date.now(), modelId: p.modelId, agentId: p.agentId }) as any;
   const um: Msg = { id: uid(), role: "user", content: p.text, attachments: p.attachments, ts: Date.now() }; saveMsg(p.chatId, um);
   const reply = (text: string) => { const m: Msg = { id: uid(), role: "assistant", content: text, ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m }); emitChat({ chatId: p.chatId, type: "done", msgId: m.id }); };
   // access commands are handled locally - the model can never grant itself access
   const acc = await parseAccessCommand(p.text, p.chatId); if (acc) { reply(acc); return; }
+  // /folder <path>: give the assistant a folder to work in
+  const fm = p.text.match(/^\/folder\s+([\s\S]+)$/i);
+  if (fm) { const f = fm[1].trim().replace(/^["']|["']$/g, ""); if (!fs.existsSync(f) || !fs.statSync(f).isDirectory()) { reply(`پوشه پیدا نشد / Folder not found: ${f}`); return; } allowFolder(f); const c = get<Chat>("chat", p.chatId); if (c) saveChat({ ...c, workFolder: path.resolve(f) }); reply(`✅ پوشه‌ی کار تنظیم شد / Work folder set:\n${path.resolve(f)}\nهر فایلی که بسازم یا ویرایش کنم همین‌جاست.`); return; }
   const img = p.text.match(/^\/(image|video)\s+([\s\S]+)/i);
-  if (img) { const kind = img[1].toLowerCase() as "image" | "video"; const d = JSON.parse(kvGet("studio:" + kind) || "null"); const mid = uid(); const m: Msg = { id: mid, role: "assistant", content: "", ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m });
+  // asking for a picture in plain words ("عکس یه گربه بساز") also generates it, when an image model is available
+  const localImg = installedLocal().some((m) => m.kind === "image");
+  const auto = !img && !p.attachments?.length && p.text.length < 400 && IMG_RE.test(p.text) && !!(kvGet("studio:image") || localImg);
+  if (img || auto) { const kind = (img ? img[1].toLowerCase() : "image") as "image" | "video"; const prompt = img ? img[2] : p.text; const d = JSON.parse(kvGet("studio:" + kind) || "null") || (kind === "image" && localImg ? { source: "local" } : null); const mid = uid(); const m: Msg = { id: mid, role: "assistant", content: "", ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m });
     if (!d) { reply(`No ${kind} model chosen yet. Open Studio and pick one.`); return; }
-    const g = await generate({ kind, prompt: img[2], chatId: p.chatId, msgId: mid, ...d }); saveMsg(p.chatId, { ...m, gens: [g] }); emitChat({ chatId: p.chatId, type: "done", msgId: mid }); return; }
+    const g = await generate({ kind, prompt, chatId: p.chatId, msgId: mid, ...d }); saveMsg(p.chatId, { ...m, gens: [g] }); emitChat({ chatId: p.chatId, type: "done", msgId: mid }); return; }
   const agent = p.agentId ? listAgents().find((a) => a.id === p.agentId) : undefined; const project = chat!.projectId ? listProjects().find((x) => x.id === chat!.projectId) : undefined;
   const runId = uid(); const run = startRun(runId, p.chatId, p.text.slice(0, 40));
   try {
     const history = getMessages(p.chatId); const hasImg = !!p.attachments?.some((a) => a.mime.startsWith("image/"));
-    const cands = agent?.modelId ? candidates(agent.modelId, {}) : candidates(p.modelId || chat!.modelId, { vision: hasImg });
-    const sys = SYSTEM() + (agent ? `\n\nYou are the agent "${agent.name}". Role: ${agent.role}\n${agent.systemPrompt}` : "") + (project ? `\n\nProject "${project.name}" instructions:\n${project.instructions}` : "") + (!agent || agent.memory ? memoryPrompt() : "");
+    if (agent?.studio && agent.baseModelId && (!localBase() || kvGet("local:model") !== agent.baseModelId)) { await startLlama(agent.baseModelId); await fetchModels(LOCAL_PROVIDER_ID).catch(() => {}); }
+    const cands: Candidate[] = agent?.studio && agent.baseModelId ? [{ providerId: LOCAL_PROVIDER_ID, model: agent.baseModelId, label: agent.name }] : agent?.modelId ? candidates(agent.modelId, {}) : candidates(p.modelId || chat!.modelId, { vision: hasImg });
+    const sys = SYSTEM() + (agent ? `\n\nYou are the agent "${agent.name}". Role: ${agent.role}\n${agent.systemPrompt}` : "") + (project ? `\n\nProject "${project.name}" instructions:\n${project.instructions}` : "") + (agent?.studio ? studioPrompt(agent) : "") + (chat!.workFolder ? `\n\nWORK FOLDER chosen by the user: ${chat!.workFolder}\nDo all file work inside it with fs_* tools and absolute paths.` : "") + (p.voice ? "\n\nThe user is talking to you BY VOICE and your answer will be read aloud: reply in short, natural spoken sentences, in the user's language. No markdown, no lists, no code blocks, no emojis." : "") + (!agent || agent.memory ? memoryPrompt() : "");
     const groups = agent ? Object.fromEntries(["web", "code", "docs", "memory", "projects", "files", "browser", "apps", "screen", "media", "mcp"].map((g) => [g, agent.tools.includes(g)])) : p.groups || chat!.tools || {};
-    await runLoop({ chatId: p.chatId, runId, run, history, system: sys, cands, groups, projectId: chat!.projectId, agent: agent ? { name: agent.name } : undefined });
+    await runLoop({ chatId: p.chatId, runId, run, history, system: sys, cands, groups, projectId: chat!.projectId, agent: agent ? { name: agent.name, id: agent.id } : undefined });
     const c = get<Chat>("chat", p.chatId); if (c && history.filter((m) => m.role === "user").length <= 1) saveChat({ ...c, title: p.text.replace(/\s+/g, " ").slice(0, 48) || c.title, ts: Date.now() }); else touch(p.chatId);
   } catch (e: any) { const m: Msg = { id: uid(), role: "assistant", content: "", error: redact(String(e.message || e)), ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m }); emitChat({ chatId: p.chatId, type: "error", msgId: m.id, error: m.error! }); }
   finally { endRun(runId); endRunGrants(runId); }

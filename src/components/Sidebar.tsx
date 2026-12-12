@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, MessageSquare, FolderOpen, Bot, Boxes, Sparkles, Shield, Settings as Cog, BookOpen, PanelLeftClose, MoreHorizontal, Pencil, Copy, Download, Trash2, Cpu, Wrench, ChevronDown, FolderInput, HardDrive } from "lucide-react";
+import { Plus, MessageSquare, FolderOpen, Bot, Boxes, Sparkles, Shield, Settings as Cog, BookOpen, PanelLeftClose, MoreHorizontal, Pencil, Copy, Download, Trash2, Cpu, Wrench, ChevronDown, FolderInput, HardDrive, AudioLines, Wand2 } from "lucide-react";
 import { useApp, type Page } from "@/store/app";
 import { useChat } from "@/store/chat";
 import { ipc } from "@/lib/ipc";
@@ -26,7 +26,7 @@ export default function Sidebar() {
   return (
     <aside className={cn("flex shrink-0 flex-col border-e border-line bg-panel transition-all duration-200", col ? "w-14" : "w-64")}>
       <div className={cn("flex items-center gap-2 p-3", col && "flex-col")}>
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium"><img src="/logo-white.png" className="hidden h-5 w-5 dark:block" /><img src="/logo-dark.png" className="h-5 w-5 dark:hidden" />{!col && <><span className="flex-1 truncate">{t("app")}</span><ChevronDown size={14} className="text-muted" /></>}</div>
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium"><img src="./logo-white.png" className="hidden h-5 w-5 dark:block" /><img src="./logo-dark.png" className="h-5 w-5 dark:hidden" />{!col && <><span className="flex-1 truncate">{t("app")}</span><ChevronDown size={14} className="text-muted" /></>}</div>
         <button onClick={() => { void open(null); go("chat"); }} className="btn-outline h-9 w-9 !p-0" title={t("newChat")}><Plus size={16} /></button>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto px-2 pb-2">
@@ -36,7 +36,7 @@ export default function Sidebar() {
         </section>}
         {col && <button onClick={() => go("chat")} className="flex w-full justify-center rounded-lg p-2 text-muted hover:bg-fg/6"><MessageSquare size={17} /></button>}
         <section>{!col && <p className="px-2.5 pb-1 text-xs text-muted">{t("space")}</p>}
-          {nav("files", <FolderOpen size={17} />, t("files"))}{nav("agents", <Bot size={17} />, t("agents"))}{nav("projects", <Boxes size={17} />, t("projects"))}{nav("studio", <Sparkles size={17} />, t("studio"))}{nav("models", <Cpu size={17} />, t("models"))}{nav("access", <Shield size={17} />, t("access"))}{nav("tools", <Wrench size={17} />, t("tools"))}{nav("settings", <Cog size={17} />, t("settings"))}
+          {nav("files", <FolderOpen size={17} />, t("files"))}{nav("agents", <Bot size={17} />, t("agents"))}{nav("projects", <Boxes size={17} />, t("projects"))}{nav("voice", <AudioLines size={17} />, t("voiceChat"))}{nav("mymodel", <Wand2 size={17} />, t("mymodel"))}{nav("studio", <Sparkles size={17} />, t("studio"))}{nav("models", <Cpu size={17} />, t("models"))}{nav("access", <Shield size={17} />, t("access"))}{nav("tools", <Wrench size={17} />, t("tools"))}{nav("settings", <Cog size={17} />, t("settings"))}
         </section>
         <section>{!col && <p className="px-2.5 pb-1 text-xs text-muted">{t("other")}</p>}{nav("docs", <BookOpen size={17} />, t("docs"))}</section>
       </div>

@@ -5,7 +5,7 @@ import { ipc, on } from "@/lib/ipc";
 interface ToolState { status: "running" | "done" | "error" | "blocked"; result?: string }
 interface S {
   chats: Chat[]; activeId: string | null; messages: Record<string, Msg[]>; streaming: Record<string, boolean>; tools: Record<string, ToolState>; asks: AskRequest[]; studioCards: GenCardState[]; toolGroups: Record<string, boolean>;
-  load: () => Promise<void>; open: (id: string | null) => Promise<void>; newChat: (o?: Partial<Chat>) => Promise<string>; send: (text: string, o?: { attachments?: Attachment[]; modelId?: string; agentId?: string }) => Promise<void>;
+  load: () => Promise<void>; open: (id: string | null) => Promise<void>; newChat: (o?: Partial<Chat>) => Promise<string>; send: (text: string, o?: { attachments?: Attachment[]; modelId?: string; agentId?: string; voice?: boolean }) => Promise<void>;
   stop: () => void; answer: (a: any) => void; apply: (e: ChatEvent) => void; reload: (id: string) => Promise<void>; setGroup: (g: string, v: boolean) => void;
 }
 const upd = (m: Record<string, Msg[]>, chatId: string, msgId: string, f: (x: Msg) => Msg) => ({ ...m, [chatId]: (m[chatId] || []).map((x) => (x.id === msgId ? f(x) : x)) });
@@ -20,7 +20,7 @@ export const useChat = create<S>((set, get) => ({
     let id = get().activeId; if (!id) id = await get().newChat({ modelId: o.modelId, agentId: o.agentId });
     const um: Msg = { id: "tmp" + Date.now(), role: "user", content: text, attachments: o.attachments, ts: Date.now() };
     set((s) => ({ messages: { ...s.messages, [id!]: [...(s.messages[id!] || []), um] }, streaming: { ...s.streaming, [id!]: true } }));
-    await ipc("chat:send", { chatId: id, text, attachments: o.attachments, modelId: o.modelId, agentId: o.agentId, groups: get().toolGroups });
+    await ipc("chat:send", { chatId: id, text, attachments: o.attachments, modelId: o.modelId, agentId: o.agentId, voice: o.voice, groups: get().toolGroups });
   },
   stop: () => { const id = get().activeId; if (id) void ipc("chat:stop", id); },
   answer: (a) => { void ipc("chat:answer", a); set((s) => ({ asks: s.asks.filter((x) => x.id !== a.id) })); },

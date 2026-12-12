@@ -14,7 +14,9 @@ import { scanApps } from "./permissions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "pars-media", privileges: { stream: true, supportFetchAPI: true, standard: true } }]);
 const DEV = process.env.VITE_DEV_SERVER_URL;
+import { setMainWindowGetter, closeAllViews } from "./agent-view";
 let win: BrowserWindow | undefined; let overlay: BrowserWindow | undefined; let cursorWin: BrowserWindow | undefined;
+setMainWindowGetter(() => win);
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
@@ -27,7 +29,7 @@ function hardenNav(w: BrowserWindow) {
 function createWindow() {
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: "#15151a", title: "Pars ai", icon: path.join(__dirname, "../resources/icon.png"), webPreferences: webPrefs });
   Menu.setApplicationMenu(null); hardenNav(win); win.loadURL(url("")); win.once("ready-to-show", () => win!.show());
-  win.on("closed", () => { win = undefined; overlay?.close(); cursorWin?.close(); });
+  win.on("closed", () => { win = undefined; closeAllViews(); overlay?.close(); cursorWin?.close(); });
 }
 function ensureOverlay() {
   if (overlay) return overlay; const { width } = screen.getPrimaryDisplay().workAreaSize;

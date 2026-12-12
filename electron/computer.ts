@@ -1,5 +1,5 @@
 import { desktopCapturer, screen, shell } from "electron";
-import { spawn } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { dir, getSettings, uid } from "./db";
@@ -90,3 +90,8 @@ export async function agentPage(key: string, allowedDomains: string[], blocked: 
 export const BANK_PM_DOMAINS = ["paypal.com", "bitwarden.com", "1password.com", "lastpass.com", "mail.google.com", "outlook.live.com", "outlook.office.com", "bank", "mellat", "melli", "saman", "parsian", "shaparak.ir", "zarinpal.com", "idpay.ir"];
 export function domainBlocked(url: string) { try { const h = new URL(url).hostname; return getSettings().blockedDomains.some((b) => h.endsWith(b)) ? "user blocklist" : BANK_PM_DOMAINS.some((b) => h.includes(b)) ? "banking / mail / password-manager" : undefined; } catch { return "invalid url"; } }
 void addLog;
+
+/** Is a program with this executable name already running? (so we do not open a second copy) */
+export function isRunning(exe: string): Promise<boolean> { const n = path.basename(exe); return new Promise((res) => execFile("tasklist", ["/FI", `IMAGENAME eq ${n}`, "/NH"], { windowsHide: true }, (e, out) => res(!e && String(out).toLowerCase().includes(n.toLowerCase())))); }
+/** Bring an already-running program to the front. */
+export function focusExe(exe: string): Promise<void> { const n = path.basename(exe).replace(/\.exe$/i, "").replace(/[^\w.\- ]/g, ""); const ps = `$p = Get-Process -Name '${n}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($p) { Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) }`; return new Promise((res) => execFile("powershell", ["-NoProfile", "-Command", ps], { windowsHide: true }, () => res())); }

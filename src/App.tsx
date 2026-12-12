@@ -10,7 +10,7 @@ import CommandPalette from "@/components/CommandPalette";
 import ControlOverlay from "@/components/ControlOverlay";
 import AgentCursor from "@/components/AgentCursor";
 import FirstRun from "@/components/FirstRun";
-import Models from "@/pages/Models"; import Studio from "@/pages/Studio"; import Agents from "@/pages/Agents"; import Projects from "@/pages/Projects"; import AppAccess from "@/pages/AppAccess"; import Tools from "@/pages/Tools"; import Settings from "@/pages/Settings"; import Docs from "@/pages/Docs"; import Files from "@/pages/Files";
+import Models from "@/pages/Models"; import Studio from "@/pages/Studio"; import MyModel from "@/pages/MyModel"; import VoiceChat from "@/pages/VoiceChat"; import Agents from "@/pages/Agents"; import Projects from "@/pages/Projects"; import AppAccess from "@/pages/AppAccess"; import Tools from "@/pages/Tools"; import Settings from "@/pages/Settings"; import Docs from "@/pages/Docs"; import Files from "@/pages/Files";
 
 export default function App() {
   if (location.hash === "#overlay") return <ControlOverlay />;
@@ -19,7 +19,7 @@ export default function App() {
   useEffect(() => { void init().then(() => { useApp.setState({ ready: true }); initChatEvents(); }); }, []);
   if (!ready) return <div className="h-full bg-[#0c0c10]" />;
   if (!settings.firstRunDone && !boot) return <FirstRun onDone={() => { setBoot(true); void patch({ firstRunDone: true }); }} />;
-  const Page = { chat: ChatView, models: Models, studio: Studio, agents: Agents, projects: Projects, access: AppAccess, tools: Tools, settings: Settings, docs: Docs, files: Files }[page];
+  const Page = { chat: ChatView, models: Models, studio: Studio, mymodel: MyModel, voice: VoiceChat, agents: Agents, projects: Projects, access: AppAccess, tools: Tools, settings: Settings, docs: Docs, files: Files }[page];
   return (
     <div className="flex h-full flex-col">
       <Header />
