@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, protocol, net, shell, screen, Menu } from "electron";
+import { app, BrowserWindow, globalShortcut, protocol, net, shell, screen, Menu, session, desktopCapturer } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { initDb, getSettings, dir, closeDb } from "./db";
@@ -8,15 +8,19 @@ import { setAskSender, emergencyStop, onRunsChange, anyControlling, runs } from 
 import { stopLlama } from "./local";
 import { closeBrowser } from "./computer";
 import { startScheduler, stopScheduler } from "./scheduler";
-import { allProviders, fetchModels } from "./providers";
+import { allProviders, fetchModels, LOCAL_PROVIDER_ID } from "./providers";
+import { ensureLocalRunning } from "./local";
 import { hasKey } from "./secrets";
 import { scanApps } from "./permissions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "pars-media", privileges: { stream: true, supportFetchAPI: true, standard: true } }]);
 const DEV = process.env.VITE_DEV_SERVER_URL;
 import { setMainWindowGetter, closeAllViews } from "./agent-view";
+import { setCursorShow } from "./cursorbus";
 let win: BrowserWindow | undefined; let overlay: BrowserWindow | undefined; let cursorWin: BrowserWindow | undefined;
 setMainWindowGetter(() => win);
+let cursorIdle: NodeJS.Timeout | undefined;
+setCursorShow(() => { try { const c = ensureCursorWin(); if (!c.isVisible()) c.showInactive(); clearTimeout(cursorIdle); cursorIdle = setTimeout(() => { if (!anyControlling()) cursorWin?.hide(); }, 5000); } catch { /* ignore */ } });
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
@@ -54,6 +58,9 @@ app.whenReady().then(async () => {
   protocol.handle("pars-media", (req) => { let p = decodeURIComponent(new URL(req.url).pathname); if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1); const full = path.resolve(p); const ok = [dir("gallery"), dir("outputs")].some((d) => full.startsWith(d)); return ok ? net.fetch(pathToFileURL(full).toString(), { headers: req.headers as any }) : new Response("forbidden", { status: 403 }); });
   setEmitter((e) => send("chat:event", e)); setBroadcast((c, p) => send(c, p)); setAskSender((chatId, req) => send("chat:event", { chatId, type: "ask", req }));
   registerIpc(registerEmergency, () => win); registerEmergency(); onRunsChange(broadcastControl); createWindow(); startScheduler();
+  // class notes: capture the screen + the computer's sound (Windows loopback) when the PARS ai window asks for it
+  session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => { void desktopCapturer.getSources({ types: ["screen"] }).then((src) => cb({ video: src[0], audio: "loopback" })).catch(() => cb({})); });
+  setTimeout(() => void ensureLocalRunning().then(async (ok) => { if (ok) { try { await fetchModels(LOCAL_PROVIDER_ID); } catch { /* ignore */ } } }), 2500);
   setTimeout(() => { void scanApps(); void refreshModels(); }, 3000); setInterval(refreshModels, 3 * 3600 * 1000);
   if (app.isPackaged && getSettings().autoUpdate) { try { const { autoUpdater } = await import("electron-updater"); autoUpdater.checkForUpdatesAndNotify().catch(() => {}); } catch {} }
 });

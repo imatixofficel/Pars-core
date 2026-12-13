@@ -44,7 +44,7 @@ export type ChatEvent =
 export interface AppEntry { id: string; name: string; exe?: string; builtin?: boolean; sensitive?: boolean }
 export interface Grant { appId: string; id: string; level: Level; scope: "once" | "chat" | "always" | "until"; chatId?: string; until?: number; at: number; lastConfirm?: number; noConfirm?: boolean }
 export interface Hardware { ramGB: number; cpu: string; cores: number; gpu: string; vramGB: number; platform: string }
-export interface AgentDef { id: string; name: string; avatar?: string; role: string; systemPrompt: string; modelId?: string; tools: string[]; memory: boolean; maxSteps: number; studio?: boolean; baseModelId?: string; workFolder?: string; usePrograms?: boolean; lessons?: { id: string; title: string; text: string }[] }
+export interface AgentDef { id: string; name: string; avatar?: string; role: string; systemPrompt: string; modelId?: string; tools: string[]; memory: boolean; maxSteps: number; studio?: boolean; baseModelId?: string; workFolder?: string; usePrograms?: boolean; knowledge?: { id: string; name: string; text: string }[]; lessons?: { id: string; title: string; text: string }[] }
 export interface TeamDef { id: string; name: string; members: { agentId: string; role: "manager" | "worker" | "reviewer" }[]; tokenCap?: number }
 export interface Settings {
   lang: "fa" | "en" | "ar" | "tr"; theme: "dark" | "light"; firstRunDone: boolean; modelsDir: string;

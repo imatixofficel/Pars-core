@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, MessageSquare, FolderOpen, Bot, Boxes, Sparkles, Shield, Settings as Cog, BookOpen, PanelLeftClose, MoreHorizontal, Pencil, Copy, Download, Trash2, Cpu, Wrench, ChevronDown, FolderInput, HardDrive, AudioLines, Wand2 } from "lucide-react";
+import { Plus, MessageSquare, FolderOpen, Bot, Boxes, Sparkles, Shield, Settings as Cog, BookOpen, PanelLeftClose, MoreHorizontal, Pencil, Copy, Download, Trash2, Cpu, Wrench, ChevronDown, FolderInput, HardDrive, AudioLines, Wand2, Clapperboard, NotebookPen } from "lucide-react";
 import { useApp, type Page } from "@/store/app";
 import { useChat } from "@/store/chat";
 import { ipc } from "@/lib/ipc";
@@ -36,7 +36,7 @@ export default function Sidebar() {
         </section>}
         {col && <button onClick={() => go("chat")} className="flex w-full justify-center rounded-lg p-2 text-muted hover:bg-fg/6"><MessageSquare size={17} /></button>}
         <section>{!col && <p className="px-2.5 pb-1 text-xs text-muted">{t("space")}</p>}
-          {nav("files", <FolderOpen size={17} />, t("files"))}{nav("agents", <Bot size={17} />, t("agents"))}{nav("projects", <Boxes size={17} />, t("projects"))}{nav("voice", <AudioLines size={17} />, t("voiceChat"))}{nav("mymodel", <Wand2 size={17} />, t("mymodel"))}{nav("studio", <Sparkles size={17} />, t("studio"))}{nav("models", <Cpu size={17} />, t("models"))}{nav("access", <Shield size={17} />, t("access"))}{nav("tools", <Wrench size={17} />, t("tools"))}{nav("settings", <Cog size={17} />, t("settings"))}
+          {nav("files", <FolderOpen size={17} />, t("files"))}{nav("agents", <Bot size={17} />, t("agents"))}{nav("projects", <Boxes size={17} />, t("projects"))}{nav("voice", <AudioLines size={17} />, t("voiceChat"))}{nav("mymodel", <Wand2 size={17} />, t("mymodel"))}{nav("animation", <Clapperboard size={17} />, t("animation"))}{nav("classnotes", <NotebookPen size={17} />, t("classnotes"))}{nav("studio", <Sparkles size={17} />, t("studio"))}{nav("models", <Cpu size={17} />, t("models"))}{nav("access", <Shield size={17} />, t("access"))}{nav("tools", <Wrench size={17} />, t("tools"))}{nav("settings", <Cog size={17} />, t("settings"))}
         </section>
         <section>{!col && <p className="px-2.5 pb-1 text-xs text-muted">{t("other")}</p>}{nav("docs", <BookOpen size={17} />, t("docs"))}</section>
       </div>

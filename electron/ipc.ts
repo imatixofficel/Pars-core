@@ -12,6 +12,8 @@ import * as Ctl from "./control";
 import { getLogs, clearLogs, addLog } from "./log";
 import * as AG from "./agents-store";
 import { getPrograms, scanPrograms, allowFolder } from "./studio";
+import { buildAnimation } from "./animation";
+import * as CN from "./classnotes";
 import { runTeam, say, teamEvents } from "./agents";
 import * as R from "./rag";
 import * as MC from "./mcp";
@@ -59,7 +61,7 @@ export function registerIpc(registerEmergency: () => void, win: () => BrowserWin
   h("local:hardware", () => L.hardware());
   h("local:catalog", async () => { const hw = await L.hardware(); const c = L.loadCatalog(); return { hw, text: L.recommend(hw, c.text), image: L.recommend(hw, c.image), audio: L.recommend(hw, c.audio), video: c.video, note: c._note }; });
   h("local:verify", (kind: string, id: string) => { const m = L.loadCatalog()[kind].find((x: any) => x.id === id); return L.verifyEntry(m); });
-  h("local:install", async (kind: "text" | "image" | "audio", id: string) => { const m = L.loadCatalog()[kind].find((x: any) => x.id === id); if (!m || m.unsupported) throw new Error("Not available"); await L.installModel(kind, m); if (kind === "image" && !kvGet("studio:image")) kvSet("studio:image", JSON.stringify({ source: "local" })); if (kind === "audio") { const k = /whisper/i.test(m.name || m.id || "") ? "stt" : "tts"; if (!kvGet("studio:" + k)) kvSet("studio:" + k, JSON.stringify({ source: "local" })); } return true; });
+  h("local:install", async (kind: "text" | "image" | "audio", id: string) => { const m = L.loadCatalog()[kind].find((x: any) => x.id === id); if (!m || m.unsupported) throw new Error("Not available"); await L.installModel(kind, m); if (kind === "text") void L.ensureLocalRunning().then(() => P.fetchModels(P.LOCAL_PROVIDER_ID)).catch(() => {}); if (kind === "image" && !kvGet("studio:image")) kvSet("studio:image", JSON.stringify({ source: "local" })); if (kind === "audio") { const k = /whisper/i.test(m.name || m.id || "") ? "stt" : "tts"; if (!kvGet("studio:" + k)) kvSet("studio:" + k, JSON.stringify({ source: "local" })); } return true; });
   h("local:cancel", (id: string) => L.cancelDownload(id));
   h("local:remove", (id: string) => L.removeModel(id));
   h("local:installed", () => L.installed());
@@ -88,6 +90,13 @@ export function registerIpc(registerEmergency: () => void, win: () => BrowserWin
   h("control:state", () => ({ controlling: Ctl.anyControlling(), paused: [...Ctl.runs.values()].some((r) => r.paused), runs: [...Ctl.runs.values()].map((r) => ({ id: r.id, label: r.label, steps: r.steps })) }));
   // ---- agents / teams ----
   h("agents:list", () => AG.listAgents()); h("agents:save", (a: any) => { const r = AG.saveAgent(a); if (a.workFolder) allowFolder(a.workFolder); return r; });
+  h("knowledge:pick", async () => { const r = await dialog.showOpenDialog({ properties: ["openFile", "multiSelections"], filters: [{ name: "Text, PDF, Word, code", extensions: ["txt", "md", "pdf", "docx", "json", "csv", "jsx", "js", "ts", "py", "html", "xml", "yml", "yaml", "log"] }, { name: "All files", extensions: ["*"] }] }); if (r.canceled) return []; const out: { id: string; name: string; text: string }[] = []; for (const f of r.filePaths) { try { out.push({ id: uid(), name: path.basename(f), text: (await extractText(f)).slice(0, 300000) }); } catch { /* skip unreadable */ } } return out; });
+  h("animation:build", async (folder: string) => { allowFolder(folder); const sb = JSON.parse(fs.readFileSync(path.join(folder, "storyboard.json"), "utf8")); const res = (f?: string) => (f ? (path.isAbsolute(f) ? f : path.join(folder, f)) : undefined); const scenes = (sb.scenes || []).map((s: any) => ({ video: res(s.video), image: res(s.image), audio: res(s.audio), text: s.text, duration: s.duration })); const st = sb.subtitleStyle ? { ...sb.subtitleStyle, fontFile: res(sb.subtitleStyle.fontFile) } : undefined; return buildAnimation({ folder, scenes, width: sb.width, height: sb.height, fps: sb.fps, music: res(sb.music), subtitles: sb.subtitles, subtitleStyle: st, transition: sb.transition }); });
+  h("animation:open", (p: string) => shell.openPath(p));
+  h("project:copyIn", (folder: string, file: string, sub: string) => { allowFolder(folder); const d = path.join(folder, sub); fs.mkdirSync(d, { recursive: true }); const to = path.join(d, path.basename(file)); fs.copyFileSync(file, to); return to; });
+  h("font:pick", async () => { const r = await dialog.showOpenDialog({ properties: ["openFile"], filters: [{ name: "Fonts", extensions: ["ttf", "otf", "ttc"] }] }); return r.canceled ? undefined : r.filePaths[0]; });
+  h("audio:pick", async () => { const r = await dialog.showOpenDialog({ properties: ["openFile"], filters: [{ name: "Audio", extensions: ["mp3", "wav", "m4a", "ogg", "flac"] }] }); return r.canceled ? undefined : r.filePaths[0]; });
+  h("classnotes:start", (o: any) => CN.start(o)); h("classnotes:audio", (id: string, buf: ArrayBuffer) => CN.audio(id, buf)); h("classnotes:frame", (id: string, d: string) => CN.frame(id, d)); h("classnotes:stop", (id: string) => CN.stop(id));
   h("programs:get", () => getPrograms()); h("programs:scan", () => scanPrograms()); h("agents:delete", (id: string) => AG.deleteAgent(id)); h("agents:duplicate", (id: string) => AG.duplicateAgent(id));
   h("teams:list", () => AG.listTeams()); h("teams:save", (t: any) => AG.saveTeam(t)); h("teams:delete", (id: string) => AG.deleteTeam(id));
   h("team:run", (teamId: string, project: string) => { void runTeam(teamId, project).catch(() => {}); return true; }); h("team:say", (runId: string, t: string) => say(runId, t)); h("team:events", (id: string) => teamEvents(id));

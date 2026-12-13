@@ -36,26 +36,26 @@ async function glide(x1: number, y1: number, run: Run, tag?: string) {
   cur = { x: x1, y: y1 };
 }
 /** Move like a person: arc, ease in/out, sometimes overshoot and correct, then a short settle pause. */
-export async function moveTo(x: number, y: number, run: Run, tag = "Pars AI") {
+async function moveTo0(x: number, y: number, run: Run, tag = "Pars AI") {
   const p = physicalSize(); x = Math.max(0, Math.min(p.w - 1, x)); y = Math.max(0, Math.min(p.h - 1, y));
   const n = await N(); const here = await n.mouse.getPosition(); const dist = Math.hypot(x - here.x, y - here.y);
   if (dist > 350 && Math.random() < 0.35) { const a = Math.atan2(y - here.y, x - here.x), o = rnd(6, 16); await glide(x + Math.cos(a) * o, y + Math.sin(a) * o, run, tag); await sleep(rnd(60, 140), run); }
   await glide(x, y, run, tag); await sleep(rnd(25, 80), run);
 }
-export async function click(button: "left" | "right" | "double", run: Run) {
+async function click0(button: "left" | "right" | "double", run: Run) {
   const n = await N(); const b = button === "right" ? n.Button.RIGHT : n.Button.LEFT; const times = button === "double" ? 2 : 1; const p = await n.mouse.getPosition();
   for (let i = 0; i < times; i++) { await n.mouse.pressButton(b); show(p.x, p.y, { click: true }); await sleep(rnd(20, 55), run); await n.mouse.releaseButton(b); if (i + 1 < times) await sleep(rnd(40, 80), run); }
   await sleep(rnd(60, 150), run);
 }
-export async function drag(x1: number, y1: number, x2: number, y2: number, run: Run) {
-  const n = await N(); await moveTo(x1, y1, run); await n.mouse.pressButton(n.Button.LEFT); show(x1, y1, { click: true }); await sleep(rnd(80, 160), run);
+async function drag0(x1: number, y1: number, x2: number, y2: number, run: Run) {
+  const n = await N(); await moveTo0(x1, y1, run); await n.mouse.pressButton(n.Button.LEFT); show(x1, y1, { click: true }); await sleep(rnd(80, 160), run);
   try { await glide(x2, y2, run, "drag"); } finally { await n.mouse.releaseButton(n.Button.LEFT); } await sleep(rnd(150, 300), run);
 }
-export async function scroll(amount: number, run: Run) {
+async function scroll0(amount: number, run: Run) {
   const n = await N(); const steps = Math.max(1, Math.round(Math.abs(amount))); for (let i = 0; i < steps; i++) { if (amount > 0) await n.mouse.scrollUp(3); else await n.mouse.scrollDown(3); await sleep(rnd(50, 120), run); } await sleep(rnd(150, 300), run);
 }
 /** ASCII is typed key by key with human rhythm; other scripts (Persian...) are pasted through the clipboard in short chunks. */
-export async function typeText(text: string, run: Run) {
+async function typeText0(text: string, run: Run) {
   const n = await N(); const p = await n.mouse.getPosition(); show(p.x, p.y, { typing: true });
   const chunks = text.match(/[\x20-\x7e]+|[^\x20-\x7e]+/g) || [];
   for (const c of chunks) {
@@ -65,7 +65,7 @@ export async function typeText(text: string, run: Run) {
   show(p.x, p.y, { typing: false }); await sleep(rnd(150, 350), run);
 }
 const BAD = /^(alt\+f4|ctrl\+alt\+(del|delete)|(win|meta|super)\+r|ctrl\+shift\+esc)$/;
-export async function pressCombo(combo: string, run: Run) {
+async function pressCombo0(combo: string, run: Run) {
   const c = combo.toLowerCase().replace(/\s+/g, ""); if (BAD.test(c)) throw new Error(`Key combination "${combo}" is not allowed.`);
   const n = await N(); const K = n.Key; const named: Record<string, any> = { ctrl: K.LeftControl, control: K.LeftControl, shift: K.LeftShift, alt: K.LeftAlt, win: K.LeftSuper, meta: K.LeftSuper, super: K.LeftSuper, enter: K.Enter, return: K.Enter, tab: K.Tab, esc: K.Escape, escape: K.Escape, space: K.Space, backspace: K.Backspace, delete: K.Delete, del: K.Delete, up: K.Up, down: K.Down, left: K.Left, right: K.Right, home: K.Home, end: K.End, pageup: K.PageUp, pagedown: K.PageDown };
   const keys = c.split("+").map((t) => named[t] ?? (/^f\d{1,2}$/.test(t) ? K[t.toUpperCase()] : /^[a-z]$/.test(t) ? K[t.toUpperCase()] : /^\d$/.test(t) ? K["Num" + t] : undefined));
@@ -75,3 +75,8 @@ export async function pressCombo(combo: string, run: Run) {
 export async function activeWindowTitle(): Promise<string> { const n = await N(); const w = await n.getActiveWindow(); return String(await w.title); }
 export const hideCursor = () => broadcast("cursor:pos", { hide: true });
 void cur;
+
+// There is only ONE real mouse and keyboard: when several agents use desktop apps at the same time, their actions wait in line (browsers are not affected - each agent has its own).
+let desk: Promise<unknown> = Promise.resolve();
+const lock = <A extends any[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => { const r = desk.then(() => f(...a)); desk = r.catch(() => {}); return r; };
+export const moveTo = lock(moveTo0); export const click = lock(click0); export const drag = lock(drag0); export const scroll = lock(scroll0); export const typeText = lock(typeText0); export const pressCombo = lock(pressCombo0);

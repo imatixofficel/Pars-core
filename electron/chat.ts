@@ -5,7 +5,7 @@ import { put, list, get, del, uid, getSettings, kvGet } from "./db";
 import { emitChat } from "./bus";
 import { streamChat, HttpError, allCachedModels, localBase, LOCAL_PROVIDER_ID, fetchModels, type ToolSpec } from "./providers";
 import { startLlama, installed as installedLocal } from "./local";
-import { studioPrompt, allowFolder } from "./studio";
+import { studioPrompt, allowFolder, PLAYBOOKS, ANIMATION_GUIDE } from "./studio";
 import { toolSpecs, executeTool, type ToolCtx } from "./tools";
 import { startRun, endRun, checkpoint, runs, type Run } from "./control";
 import { endRunGrants, parseAccessCommand, PermissionError } from "./permissions";
@@ -146,7 +146,7 @@ export async function send(p: { chatId: string; text: string; attachments?: Atta
     const history = getMessages(p.chatId); const hasImg = !!p.attachments?.some((a) => a.mime.startsWith("image/"));
     if (agent?.studio && agent.baseModelId && (!localBase() || kvGet("local:model") !== agent.baseModelId)) { await startLlama(agent.baseModelId); await fetchModels(LOCAL_PROVIDER_ID).catch(() => {}); }
     const cands: Candidate[] = agent?.studio && agent.baseModelId ? [{ providerId: LOCAL_PROVIDER_ID, model: agent.baseModelId, label: agent.name }] : agent?.modelId ? candidates(agent.modelId, {}) : candidates(p.modelId || chat!.modelId, { vision: hasImg });
-    const sys = SYSTEM() + (agent ? `\n\nYou are the agent "${agent.name}". Role: ${agent.role}\n${agent.systemPrompt}` : "") + (project ? `\n\nProject "${project.name}" instructions:\n${project.instructions}` : "") + (agent?.studio ? studioPrompt(agent) : "") + (chat!.workFolder ? `\n\nWORK FOLDER chosen by the user: ${chat!.workFolder}\nDo all file work inside it with fs_* tools and absolute paths.` : "") + (p.voice ? "\n\nThe user is talking to you BY VOICE and your answer will be read aloud: reply in short, natural spoken sentences, in the user's language. No markdown, no lists, no code blocks, no emojis." : "") + (!agent || agent.memory ? memoryPrompt() : "");
+    const sys = SYSTEM() + (agent ? `\n\nYou are the agent "${agent.name}". Role: ${agent.role}\n${agent.systemPrompt}` : "") + (project ? `\n\nProject "${project.name}" instructions:\n${project.instructions}` : "") + (agent?.studio ? studioPrompt(agent) : "") + ((agent ? agent.tools.includes("apps") : (p.groups || chat!.tools || {}).apps !== false) ? PLAYBOOKS : "") + (agent?.role === "Animation director" ? ANIMATION_GUIDE : "") + (chat!.workFolder ? `\n\nWORK FOLDER chosen by the user: ${chat!.workFolder}\nDo all file work inside it with fs_* tools and absolute paths.` : "") + (p.voice ? "\n\nThe user is talking to you BY VOICE and your answer will be read aloud: reply in short, natural spoken sentences, in the user's language. No markdown, no lists, no code blocks, no emojis." : "") + (!agent || agent.memory ? memoryPrompt() : "");
     const groups = agent ? Object.fromEntries(["web", "code", "docs", "memory", "projects", "files", "browser", "apps", "screen", "media", "mcp"].map((g) => [g, agent.tools.includes(g)])) : p.groups || chat!.tools || {};
     await runLoop({ chatId: p.chatId, runId, run, history, system: sys, cands, groups, projectId: chat!.projectId, agent: agent ? { name: agent.name, id: agent.id } : undefined });
     const c = get<Chat>("chat", p.chatId); if (c && history.filter((m) => m.role === "user").length <= 1) saveChat({ ...c, title: p.text.replace(/\s+/g, " ").slice(0, 48) || c.title, ts: Date.now() }); else touch(p.chatId);

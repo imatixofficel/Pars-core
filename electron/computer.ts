@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { dir, getSettings, uid } from "./db";
 import { addLog } from "./log";
+import { ffmpegPath } from "./animation";
 import type { Run } from "./control";
 
 // ---------- file system (snapshot before change, Recycle Bin instead of delete) ----------
@@ -43,7 +44,7 @@ export function runJsx(jsx: string): { ok: boolean; message: string } {
   launch(exe, ["-r", f]); return { ok: true, message: `Script sent to After Effects (-r ${f}).` };
 }
 export function ffmpeg(args: string[], run?: Run): Promise<{ out: string; code: number }> {
-  return new Promise((res) => { const c = spawn("ffmpeg", args, { windowsHide: true }); run?.children.add({ kill: () => c.kill() }); let o = ""; c.stderr.on("data", (d) => (o += d)); c.stdout.on("data", (d) => (o += d)); c.on("error", (e) => res({ out: "ffmpeg not found in PATH: " + e.message, code: 127 })); c.on("close", (code) => res({ out: o.slice(-4000), code: code ?? 1 })); });
+  return new Promise((res) => { const c = spawn(ffmpegPath(), args, { windowsHide: true }); run?.children.add({ kill: () => c.kill() }); let o = ""; c.stderr.on("data", (d) => (o += d)); c.stdout.on("data", (d) => (o += d)); c.on("error", (e) => res({ out: "ffmpeg not found in PATH: " + e.message, code: 127 })); c.on("close", (code) => res({ out: o.slice(-4000), code: code ?? 1 })); });
 }
 export function runCode(lang: "js" | "python", code: string, run?: Run): Promise<{ out: string; err: string }> {
   return new Promise(async (resolve) => {
@@ -95,3 +96,18 @@ void addLog;
 export function isRunning(exe: string): Promise<boolean> { const n = path.basename(exe); return new Promise((res) => execFile("tasklist", ["/FI", `IMAGENAME eq ${n}`, "/NH"], { windowsHide: true }, (e, out) => res(!e && String(out).toLowerCase().includes(n.toLowerCase())))); }
 /** Bring an already-running program to the front. */
 export function focusExe(exe: string): Promise<void> { const n = path.basename(exe).replace(/\.exe$/i, "").replace(/[^\w.\- ]/g, ""); const ps = `$p = Get-Process -Name '${n}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($p) { Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) }`; return new Promise((res) => execFile("powershell", ["-NoProfile", "-Command", ps], { windowsHide: true }, () => res())); }
+
+/** Run ExtendScript in After Effects and wait for the answer: the last expression value (or an error) is written to a file and returned. Runs inside one undo step. */
+export async function runJsxWait(jsx: string, timeoutMs = 90000): Promise<{ ok: boolean; message: string }> {
+  const exe = afterFxExe(); if (!exe) return { ok: false, message: "After Effects was not found under C:\\Program Files\\Adobe." };
+  const id = uid(); const resFile = path.join(dir("jsx"), `${id}.result.txt`).replace(/\\/g, "/"); const f = path.join(dir("jsx"), `${id}.jsx`);
+  const wrapper = `var __f = new File(${JSON.stringify(resFile)}); function __w(s) { __f.encoding = "UTF-8"; __f.open("w"); __f.write(String(s)); __f.close(); }
+var __undo = false; try { app.beginUndoGroup("PARS ai"); __undo = true; var __r = eval(${JSON.stringify(jsx)}); if (__undo) app.endUndoGroup(); __w("OK" + (__r === undefined ? "" : "\\n" + String(__r))); } catch (e) { try { if (__undo) app.endUndoGroup(); } catch (x) {} __w("ERROR: " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); }`;
+  fs.writeFileSync(f, wrapper, "utf8"); launch(exe, ["-r", f]);
+  const t0 = Date.now(); while (Date.now() - t0 < timeoutMs) { await new Promise((r) => setTimeout(r, 400)); if (fs.existsSync(resFile)) { await new Promise((r) => setTimeout(r, 150)); const out = fs.readFileSync(resFile, "utf8").replace(/^\uFEFF/, ""); try { fs.unlinkSync(resFile); } catch { /* ignore */ } return { ok: out.startsWith("OK"), message: out.startsWith("OK") ? (out.slice(2).trim() || "Done (no return value).") : out }; } }
+  return { ok: false, message: "No answer from After Effects in time. It may still be starting, or a dialog box is open in After Effects. Try again in a moment." };
+}
+export function vscodeExe(): string | undefined {
+  const c = [path.join(process.env.LOCALAPPDATA || "", "Programs", "Microsoft VS Code", "Code.exe"), path.join(process.env.ProgramFiles || "C:\\Program Files", "Microsoft VS Code", "Code.exe"), path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft VS Code", "Code.exe")];
+  return c.find((x) => fs.existsSync(x));
+}

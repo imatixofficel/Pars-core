@@ -16,6 +16,7 @@ export const BUILTIN_APPS: (AppEntry & { aliases: RegExp })[] = [
   { id: "terminal", name: "Terminal / PowerShell", builtin: true, aliases: /(terminal|ترمینال|powershell|cmd|shell)/i },
   { id: "afterfx", name: "Adobe After Effects", aliases: /(after\s*effects|افتر\s*افکت|afterfx|\bae\b)/i },
   { id: "premiere", name: "Adobe Premiere Pro", aliases: /(premiere|پریمیر)/i },
+  { id: "vscode", name: "Visual Studio Code", aliases: /(vs\s*code|vscode|visual\s*studio\s*code|ویژوال\s*استودیو)/i },
 ];
 const SENSITIVE = /(keepass|bitwarden|1password|lastpass|dashlane|password|رمز|bank|بانک|wallet|کیف\s*پول|authenticator|defender|antivirus|security|امنیت|gpg|ssh)/i;
 export const isSensitive = (idOrName: string) => SENSITIVE.test(idOrName);

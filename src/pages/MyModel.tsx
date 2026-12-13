@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, MessageSquare, ScanSearch, FolderOpen, GraduationCap, Cpu, Sparkles, Pencil } from "lucide-react";
+import { Plus, Trash2, MessageSquare, ScanSearch, FolderOpen, GraduationCap, Cpu, Sparkles, Pencil, FileText } from "lucide-react";
 import { ipc } from "@/lib/ipc";
 import { useChat } from "@/store/chat";
 import { useApp } from "@/store/app";
@@ -38,6 +38,12 @@ function Editor({ a, locals, onClose, onSave }: { a: any; locals: any[]; onClose
           <textarea dir="auto" className="input min-h-16" placeholder="چیزی که باید یاد بگیره... / What it should learn..." value={lx} onChange={(e) => setLx(e.target.value)} />
           <button className="btn-outline mt-2 !py-1 text-xs" disabled={!lx.trim()} onClick={addLesson}><Plus size={13} />Add lesson</button>
           <p className="mt-2 text-xs text-muted">توی چت هم می‌تونی بگی «این رو یاد بگیر» و خودش درس رو ذخیره می‌کنه.</p>
+        </div>
+        <div className="rounded-xl border border-line p-3">
+          <p className="mb-2 flex items-center gap-2 text-sm font-medium"><FileText size={15} />فایل‌های دانش / Knowledge files ({(v.knowledge || []).length})</p>
+          <p className="mb-2 text-xs text-muted">فایل‌های متنی، PDF، Word یا کد بهش بده (مثلاً راهنمای افتر افکت). همیشه توی حافظه‌ش می‌مونه و موقع کار توش می‌گرده.</p>
+          <div className="mb-2 space-y-1">{(v.knowledge || []).map((k: any) => <div key={k.id} className="flex items-center gap-2 rounded-lg bg-fg/5 px-2 py-1 text-xs"><span className="min-w-0 flex-1 truncate" dir="auto">{k.name}</span><span className="text-muted">{Math.round(k.text.length / 1000)}k</span><button className="btn-ghost !p-1 text-danger" onClick={() => setV({ ...v, knowledge: v.knowledge.filter((x: any) => x.id !== k.id) })}><Trash2 size={13} /></button></div>)}</div>
+          <button className="btn-outline !py-1 text-xs" onClick={async () => { const fs: any[] = await ipc("knowledge:pick"); if (fs.length) setV({ ...v, knowledge: [...(v.knowledge || []), ...fs] }); }}><Plus size={13} />Add files</button>
         </div>
         <button className="btn-primary w-full" disabled={!v.name || !v.baseModelId} onClick={async () => { await ipc("agents:save", v); onSave(); onClose(); }}>Save</button>
       </div>

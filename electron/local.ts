@@ -4,7 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { app } from "electron";
-import { dir, getSettings, put, list, del, get, kvSet, kvDel, uid } from "./db";
+import { dir, getSettings, put, list, del, get, kvGet, kvSet, kvDel, uid } from "./db";
 import { broadcast } from "./bus";
 import type { Hardware } from "../shared/types";
 
@@ -101,7 +101,7 @@ async function tryStart(exe: string, args: string[], port: number, modelId: stri
     await new Promise((r) => setTimeout(r, 1000));
     if (llama !== child) return { ok: false, log, stopped: !exited };
     if (exited) return { ok: false, log };
-    try { if ((await fetch(base + "/health")).ok) { kvSet("local:base", base + "/v1"); kvSet("local:model", modelId); broadcast("local:state", { running: true, modelId }); return { ok: true, base }; } } catch {}
+    try { if ((await fetch(base + "/health")).ok) { kvSet("local:base", base + "/v1"); kvSet("local:model", modelId); kvSet("local:last", modelId); broadcast("local:state", { running: true, modelId }); return { ok: true, base }; } } catch {}
   }
   try { child.kill(); } catch {} return { ok: false, log: log + "\n(the model did not finish loading within 4 minutes)" };
 }
@@ -119,3 +119,15 @@ export async function startLlama(modelId: string): Promise<string> {
   throw new Error("llama-server could not load this model (tried 3 different settings).\nThe model may be too big for your memory, or the file may be damaged - delete it and install again.\n" + last.slice(-1200));
 }
 void uid;
+
+/** Local models start by themselves: the last used one (or the first installed text model) is loaded in the background when PARS ai opens. */
+let starting: Promise<boolean> | undefined;
+export function ensureLocalRunning(): Promise<boolean> {
+  if (llama && kvGet("local:base")) return Promise.resolve(true);
+  if (kvGet("local:autostart") === "0") return Promise.resolve(false);
+  if (starting) return starting;
+  const texts = installed().filter((m) => m.kind === "text"); if (!texts.length) return Promise.resolve(false);
+  const want = kvGet("local:last"); const m = texts.find((x) => x.id === want) || texts[0];
+  starting = (async () => { try { await startLlama(m.id); return true; } catch (e: any) { console.error("[local autostart]", e?.message || e); return false; } finally { starting = undefined; } })();
+  return starting;
+}
