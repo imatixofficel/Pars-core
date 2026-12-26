@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ipc, on } from "@/lib/ipc";
+import { Mic, ArrowUp, Phone, PhoneOff, Square } from "lucide-react";
+import type { AskRequest, AskAnswer, ChatEvent } from "../../shared/types";
 
-// Floating island: listens, shows what you said, answers in place.
+// White box at the top of the screen: talk or type, see the screen live, answer permission questions.
 async function toWav(blob: Blob) {
   const ac = new AudioContext(); const a = await ac.decodeAudioData(await blob.arrayBuffer()); await ac.close();
   const off = new OfflineAudioContext(1, Math.ceil(a.duration * 16000), 16000); const s = off.createBufferSource(); s.buffer = a; s.connect(off.destination); s.start();
@@ -12,7 +14,7 @@ async function toWav(blob: Blob) {
   return v.buffer;
 }
 export default function VoiceBar() {
-  const [state, setState] = useState("آماده (Ctrl+Shift+Space)"); const [said, setSaid] = useState(""); const [answer, setAnswer] = useState("");
+  const [state, setState] = useState("آماده"); const [said, setSaid] = useState(""); const [answer, setAnswer] = useState("");
   const rec = useRef<MediaRecorder>(); const busy = useRef(false);
   const toggle = async () => {
     if (rec.current?.state === "recording") return rec.current.stop();
@@ -52,10 +54,55 @@ export default function VoiceBar() {
     setCalling(true); setSaid(""); setAnswer(""); setState("در حال وصل شدن");
     try { await ipc("voice:liveStart"); } catch (e: any) { live.current?.stop(); setState("خطا"); setAnswer(e.message); }
   };
+  const [text, setText] = useState(""); const [working, setWorking] = useState(false); const [step, setStep] = useState("");
+  const [asks, setAsks] = useState<AskRequest[]>([]); const [peek, setPeek] = useState(""); const box = useRef<HTMLDivElement>(null);
+  const send = async () => {
+    const q = text.trim(); if (!q || busy.current) return; busy.current = true;
+    setText(""); setSaid(q); setAnswer(""); setState("در حال انجام"); void ipc("app:barFocus", false);
+    try { setAnswer(await ipc("voice:ask", q)); setState("آماده"); } catch (e: any) { setState("خطا"); setAnswer(e.message); }
+    busy.current = false;
+  };
+  const reply = (a: AskAnswer) => { void ipc("chat:answer", a); setAsks((l) => l.filter((x) => x.id !== a.id)); };
+  const stop = () => { void ipc("chat:stop", "voicebar"); setAsks([]); };
+  useEffect(() => on("chat:event", (e: ChatEvent) => {
+    if (e.chatId !== "voicebar") return;
+    if (e.type === "ask") setAsks((l) => [...l, e.req]);
+    if (e.type === "start") setWorking(true);
+    if (e.type === "tool" && e.status === "running") setStep(e.call.name);
+    if (e.type === "done" || e.type === "error") { setWorking(false); setStep(""); setAsks([]); }
+  }), []);
+  // live preview while working (local only, no credit)
+  useEffect(() => {
+    if (!working) { setPeek(""); return; }
+    let alive = true; let t: ReturnType<typeof setTimeout>;
+    const tick = async () => { try { const p = await ipc("voice:peek"); if (alive) setPeek(p); } catch { /* no preview */ } if (alive) t = setTimeout(tick, 700); };
+    void tick(); return () => { alive = false; clearTimeout(t); };
+  }, [working]);
+  useEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => void ipc("app:barHeight", el.offsetHeight)); ro.observe(el); return () => ro.disconnect(); }, []);
   useEffect(() => { document.documentElement.style.background = document.body.style.background = "transparent"; return on("overlay:state", (p: any) => { if (p === "toggle") void toggle(); }); }, []);
-  return (<div dir="rtl" className="p-2"><div className="rounded-3xl bg-black/85 p-3 text-sm text-white">
-    <button onClick={() => void toggle()} className="mx-auto flex items-center gap-2"><span className="h-5 w-5 rounded-full bg-gradient-to-br from-sky-300 to-blue-600" />{state}</button>
-    <button onClick={() => void call()} className={"mx-auto mt-2 block rounded-full px-4 py-1 " + (calling ? "bg-red-600" : "bg-blue-600")}>{calling ? "قطع تماس" : "تماس زنده"}</button>
-    {said && <p className="mt-2 text-white/60">{said}</p>}{answer && <p className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap">{answer}</p>}
-  </div></div>);
+  const round = "flex h-7 w-7 shrink-0 items-center justify-center rounded-full shadow-[0_2px_0_rgba(0,0,0,.18)] active:translate-y-[1px] active:shadow-none ";
+  const btn = "rounded-full px-3 py-1.5 text-xs font-bold shadow-[0_3px_0_rgba(0,0,0,.18)] active:translate-y-[2px] active:shadow-none ";
+  return (<div ref={box} dir="rtl" className="px-2 pb-3 pt-1">
+    <div className="rounded-[22px] border border-white bg-gradient-to-b from-white to-slate-200 p-1.5 text-xs text-slate-800 shadow-[0_3px_0_#b9c2d0,0_6px_12px_rgba(0,0,0,.25),inset_0_1px_0_#fff]">
+      <div className="flex items-center gap-1.5">
+        <button onClick={() => void toggle()} title="صحبت کن (Ctrl+Shift+Space)" aria-label="صحبت" className={round + "bg-gradient-to-b from-sky-300 to-blue-600 text-white shadow-[0_2px_0_#1e40af]"}><Mic size={15} /></button>
+        <input value={text} onChange={(e) => setText(e.target.value)} onPointerDown={(e) => { const el = e.currentTarget; void ipc("app:barFocus", true).then(() => el.focus()); }} onKeyDown={(e) => e.key === "Enter" && void send()} placeholder="بگو یا بنویس چه کار کنم…" className="h-7 min-w-0 flex-1 rounded-full bg-white px-3 text-slate-800 shadow-[inset_0_1px_3px_rgba(0,0,0,.18)] outline-none" />
+        {working
+          ? <button onClick={stop} title="توقف" aria-label="توقف" className={round + "bg-red-500 text-white"}><Square size={12} fill="currentColor" /></button>
+          : <button onClick={() => void send()} title="بفرست" aria-label="بفرست" className={round + "bg-blue-600 text-white"}><ArrowUp size={15} /></button>}
+        <button onClick={() => void call()} title={calling ? "قطع تماس" : "تماس زنده"} aria-label={calling ? "قطع تماس" : "تماس زنده"} className={round + (calling ? "bg-red-600 text-white" : "bg-white text-slate-700")}>{calling ? <PhoneOff size={14} /> : <Phone size={14} />}</button>
+      </div>
+      {(state !== "آماده" || step) && <p className="mt-1 text-center text-[10px] text-slate-500">{state}{step && ` · ${step}`}</p>}
+      {peek && <img src={peek} alt="" className="mx-auto mt-1 w-60 rounded-xl border border-slate-300 shadow" />}
+      {said && <p className="mt-1 px-2 text-slate-500">{said}</p>}
+      {answer && <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap px-2">{answer}</p>}
+      {asks.map((a) => (<div key={a.id} className="mt-2 rounded-2xl bg-amber-50 p-2 shadow-inner">
+        {a.kind === "ask" ? (a.questions || []).slice(0, 1).map((q) => (<div key={q.question}><p className="font-bold">{q.question}</p><div className="mt-1 flex flex-wrap gap-2">{(q.options || []).map((o) => <button key={o} className={btn + "bg-white"} onClick={() => reply({ id: a.id, answers: [o] })}>{o}</button>)}<button className={btn + "bg-slate-200"} onClick={() => reply({ id: a.id, skipped: true })}>رد کردن</button></div></div>))
+          : (<><p className="font-bold">{a.title}</p><p className="max-h-20 overflow-y-auto text-xs text-slate-600">{a.detail}</p><div className="mt-1 flex gap-2">
+            <button className={btn + "bg-emerald-600 text-white"} onClick={() => reply({ id: a.id, decision: a.kind === "permission" ? "once" : "allow" })}>اجازه می‌دم</button>
+            {a.kind === "permission" && !a.sensitive && <button className={btn + "bg-white"} onClick={() => reply({ id: a.id, decision: "chat" })}>برای این گفتگو</button>}
+            <button className={btn + "bg-slate-200"} onClick={() => reply({ id: a.id, decision: "deny" })}>نه</button></div></>)}
+      </div>))}
+    </div>
+  </div>);
 }

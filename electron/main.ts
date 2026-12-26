@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, protocol, net, shell, screen, Menu, session, desktopCapturer } from "electron";
+import { app, ipcMain, BrowserWindow, globalShortcut, protocol, net, shell, screen, Menu, session, desktopCapturer } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { initDb, getSettings, dir, closeDb } from "./db";
@@ -43,9 +43,13 @@ function ensureOverlay() {
 let bar: BrowserWindow | undefined;
 function ensureBar() {
   if (bar) return bar; const { width } = screen.getPrimaryDisplay().workAreaSize;
-  bar = new BrowserWindow({ width: 460, height: 250, x: Math.round((width - 460) / 2), y: 0, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, hasShadow: false, webPreferences: webPrefs });
-  bar.setAlwaysOnTop(true, "screen-saver"); hardenNav(bar); bar.loadURL(url("voicebar")); bar.on("closed", () => (bar = undefined)); return bar;
+  bar = new BrowserWindow({ width: 380, height: 58, x: Math.round((width - 380) / 2), y: 0, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, hasShadow: false, webPreferences: webPrefs });
+  bar.setAlwaysOnTop(true, "screen-saver"); bar.setContentProtection(true); hardenNav(bar); bar.loadURL(url("voicebar")); bar.on("closed", () => (bar = undefined)); return bar; // content protection keeps the bar out of screenshots
 }
+// the window is only as tall as the box, so it does not block clicks below it
+ipcMain.handle("app:barHeight", (_e, h: number) => { if (bar && !bar.isDestroyed()) bar.setBounds({ ...bar.getBounds(), height: Math.max(58, Math.min(480, Math.round(h))) }); });
+// takes the keyboard only while the user is typing in the box
+ipcMain.handle("app:barFocus", (_e, on: boolean) => { if (!bar || bar.isDestroyed()) return; bar.setFocusable(on); if (on) bar.focus(); else bar.blur(); bar.setAlwaysOnTop(true, "screen-saver"); bar.setSkipTaskbar(true); });
 function ensureCursorWin() {
   if (cursorWin) return cursorWin; const b = screen.getPrimaryDisplay().bounds;
   cursorWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, frame: false, transparent: true, alwaysOnTop: true, resizable: false, movable: false, skipTaskbar: true, focusable: false, hasShadow: false, show: false, webPreferences: webPrefs });
