@@ -154,7 +154,7 @@ function anthropicMsgs(msgs: Msg[]) {
 }
 async function streamAnthropic(a: StreamArgs, r: ReturnType<typeof resolve>): Promise<StreamResult> {
   const { system, messages } = anthropicMsgs(a.messages);
-  const body: any = { model: a.model, max_tokens: a.maxTokens || 8192, stream: true, messages, ...(system ? { system } : {}) };
+  const body: any = { model: a.model, max_tokens: a.maxTokens || 8192, stream: true, messages, cache_control: { type: "ephemeral" }, ...(system ? { system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] } : {}) };
   if (a.tools?.length) body.tools = a.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
   const res = await check(await fetch(`${r.base}/messages`, { method: "POST", headers: headers(r), body: JSON.stringify(body), signal: a.signal }));
   let content = "", reasoning = "", tokens: number | undefined; const blocks: Record<number, { id: string; name: string; json: string }> = {};
