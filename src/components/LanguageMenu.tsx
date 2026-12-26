@@ -10,9 +10,9 @@ export default function LanguageMenu() {
   const pick = async (code: any) => {
     setOpen(false); if (code === lang) return; const root = document.getElementById("app-root"); const out = dirOf(lang) === "rtl" ? 24 : -24;
     // old language slides/blurs out, then layout flips and the new one slides in from the mirrored side
-    if (root) await animate(root, { opacity: 0, filter: "blur(8px)", x: out }, { duration: 0.18 }).finished;
+    if (root) await animate(root, { opacity: 0, filter: "blur(8px)", x: out }, { duration: 0.18 });
     applyLang(code); await patch({ lang: code }); const inn = dirOf(code) === "rtl" ? -28 : 28;
-    if (root) await animate(root, { opacity: [0, 1], filter: ["blur(8px)", "blur(0px)"], x: [inn, 0] }, { duration: 0.35, ease: "easeOut" }).finished;
+    if (root) await animate(root, { opacity: [0, 1], filter: ["blur(8px)", "blur(0px)"], x: [inn, 0] }, { duration: 0.35, ease: "easeOut" });
   };
   return (
     <div className="fixed right-3 top-1.5 z-50">

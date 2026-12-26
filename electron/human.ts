@@ -14,7 +14,10 @@ const sf = () => screen.getPrimaryDisplay().scaleFactor;
 export const physicalSize = () => { const d = screen.getPrimaryDisplay(); return { w: Math.round(d.size.width * d.scaleFactor), h: Math.round(d.size.height * d.scaleFactor) }; };
 /** screenshot pixel -> physical screen pixel */
 export const shotToScreen = (x: number, y: number, shotW: number, shotH: number) => { const p = physicalSize(); return { x: Math.round((x / shotW) * p.w), y: Math.round((y / shotH) * p.h) }; };
-const show = (x: number, y: number, extra: any = {}) => broadcast("cursor:pos", { x: x / sf(), y: y / sf(), ...extra }); // overlay works in DIPs
+let actor: { id?: string; name?: string } = {};
+/** Whose coloured cursor the next desktop moves belong to. */
+export const setActor = (a?: { id?: string; name: string }) => { actor = a ? { id: a.id || a.name, name: a.name } : {}; };
+const show = (x: number, y: number, extra: any = {}) => broadcast("cursor:pos", { x: x / sf(), y: y / sf(), ...actor, ...extra }); // overlay works in DIPs
 
 let cur: { x: number; y: number } | undefined;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);

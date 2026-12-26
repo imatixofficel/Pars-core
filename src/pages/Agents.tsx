@@ -9,16 +9,24 @@ import ModelPicker from "@/components/ModelPicker";
 import { cn } from "@/lib/utils";
 
 const GROUPS = ["web", "code", "docs", "memory", "projects", "files", "browser", "apps", "screen", "media", "mcp"];
+const LABELS: Record<string, string> = { web: "جستجوی وب", code: "کدنویسی", docs: "ساخت سند", memory: "حافظه", projects: "پروژه‌ها", files: "فایل‌ها", browser: "مرورگر", apps: "برنامه‌ها", screen: "دیدن صفحه و موس", media: "عکس و ویدیو", mcp: "اتصال‌ها (MCP)" };
+const PRESETS = [
+  { name: "طراح سایت", role: "ساخت سایت", systemPrompt: "سایت کامل و واکنش‌گرا بساز، فایل‌ها را ذخیره کن و در مرورگر امتحان کن.", tools: ["web", "code", "files", "browser"], maxSteps: 40 },
+  { name: "دستیار دسکتاپ", role: "کار با برنامه‌ها", systemPrompt: "برنامه را باز کن، صفحه را ببین و قدم‌به‌قدم کار را انجام بده.", tools: ["apps", "screen", "files"], maxSteps: 60 },
+  { name: "پژوهشگر", role: "تحقیق", systemPrompt: "از چند منبع تحقیق کن و گزارش کوتاه با ذکر منبع بده.", tools: ["web", "docs", "browser"], maxSteps: 30 },
+];
 function AgentEditor({ a, onClose, onSave }: { a: any; onClose: () => void; onSave: () => void }) {
   const { t } = useTranslation(); const [v, setV] = useState<any>(a || { name: "", role: "", systemPrompt: "", tools: ["web", "docs"], memory: false, maxSteps: 20 });
-  return (<Modal open onClose={onClose} title={a?.id ? v.name : t("add") + " " + t("agents")} wide><div className="space-y-3">
-    <div className="flex items-center gap-3"><button onClick={async () => { const d = await ipc("files:avatar"); if (d) setV({ ...v, avatar: d }); }} className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-line bg-card">{v.avatar ? <img src={v.avatar} className="h-full w-full object-cover" /> : <Bot />}</button><input className="input" placeholder={t("name")} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
-    <input dir="auto" className="input" placeholder="Role / نقش" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value })} />
-    <textarea dir="auto" className="input min-h-28" placeholder="System prompt" value={v.systemPrompt} onChange={(e) => setV({ ...v, systemPrompt: e.target.value })} />
-    <div className="flex items-center gap-3"><span className="text-sm text-muted">Model</span><ModelPicker value={v.modelId || "auto"} onChange={(m) => setV({ ...v, modelId: m === "auto" ? undefined : m })} compact /></div>
-    <div><p className="mb-1 text-sm text-muted">Tools (still limited by App access levels)</p><div className="grid grid-cols-3 gap-2">{GROUPS.map((g) => <label key={g} className="flex items-center justify-between rounded-lg border border-line px-2 py-1 text-xs"><span dir="ltr">{g}</span><Switch checked={v.tools.includes(g)} onChange={(on) => setV({ ...v, tools: on ? [...v.tools, g] : v.tools.filter((x: string) => x !== g) })} /></label>)}</div></div>
-    <div className="flex items-center justify-between"><label className="flex items-center gap-2 text-sm"><Switch checked={v.memory} onChange={(m) => setV({ ...v, memory: m })} />Long-term memory</label><label className="flex items-center gap-2 text-sm">Max steps<input type="number" className="input !w-20 !py-1" value={v.maxSteps} onChange={(e) => setV({ ...v, maxSteps: +e.target.value })} /></label></div>
-    <button className="btn-primary w-full" disabled={!v.name} onClick={async () => { await ipc("agents:save", v); onSave(); onClose(); }}>{t("save")}</button></div></Modal>);
+  const set = (x: any) => setV((o: any) => ({ ...o, ...x }));
+  return (<Modal open onClose={onClose} title={a?.id ? v.name : "ایجنت جدید"} wide><div className="space-y-4" dir="rtl">
+    {!a?.id && <div className="flex flex-wrap gap-2">{PRESETS.map((p) => <button key={p.name} className="btn-outline" onClick={() => set(p)}>{p.name}</button>)}</div>}
+    <div className="flex items-center gap-3"><button aria-label="تصویر ایجنت" onClick={async () => { const d = await ipc("files:avatar"); if (d) set({ avatar: d }); }} className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-card">{v.avatar ? <img src={v.avatar} className="h-full w-full object-cover" /> : <Bot />}</button>
+      <div className="flex-1 space-y-2"><input dir="auto" className="input" placeholder="اسم ایجنت" value={v.name} onChange={(e) => set({ name: e.target.value })} /><input dir="auto" className="input" placeholder="نقش، مثلاً طراح سایت" value={v.role} onChange={(e) => set({ role: e.target.value })} /></div></div>
+    <label className="block space-y-1 text-sm">دستور کار<textarea dir="auto" className="input min-h-28" placeholder="چه کاری بکند و چطور؟" value={v.systemPrompt} onChange={(e) => set({ systemPrompt: e.target.value })} /></label>
+    <div className="flex items-center justify-between gap-3 text-sm"><span>مدل (خودکار: مدل بیننده‌ی صفحه در اولویت است)</span><ModelPicker value={v.modelId || "auto"} onChange={(m) => set({ modelId: m === "auto" ? undefined : m })} compact /></div>
+    <div><p className="mb-2 text-sm">توانایی‌ها</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{GROUPS.map((g) => { const on = v.tools.includes(g); return <button key={g} aria-pressed={on} onClick={() => set({ tools: on ? v.tools.filter((x: string) => x !== g) : [...v.tools, g] })} className={cn("rounded-2xl border px-3 py-2 text-sm", on ? "border-accent bg-accent/15" : "border-line text-muted")}>{LABELS[g]}</button>; })}</div></div>
+    <div className="flex items-center justify-between text-sm"><label className="flex items-center gap-2"><Switch checked={v.memory} onChange={(m) => set({ memory: m })} />حافظه‌ی بلندمدت</label><label className="flex items-center gap-2">حداکثر قدم<input type="number" min={1} className="input !w-20 !py-1" value={v.maxSteps} onChange={(e) => set({ maxSteps: +e.target.value })} /></label></div>
+    <button className="btn-primary w-full !py-2" disabled={!v.name} onClick={async () => { await ipc("agents:save", v); onSave(); onClose(); }}>{t("save")}</button></div></Modal>);
 }
 export default function Agents() {
   const { t } = useTranslation(); const [tab, setTab] = useState("agents"); const [agents, setAgents] = useState<any[]>([]); const [teams, setTeams] = useState<any[]>([]); const [edit, setEdit] = useState<any>(null); const { newChat } = useChat(); const go = useApp((s) => s.go);

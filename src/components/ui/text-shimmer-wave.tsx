@@ -42,6 +42,7 @@ export function TextShimmerWave({
   return (
     <MotionComponent
       className={cn("relative inline-block [perspective:500px]", className)}
+      // @ts-ignore -- CSS variables are valid here
       style={
         {
           ...style,

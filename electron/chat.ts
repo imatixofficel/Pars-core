@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Attachment, Chat, ChatEvent, Msg } from "../shared/types";
-import { put, list, get, del, uid, getSettings, kvGet } from "./db";
+import { put, list, get, del, uid, getSettings, kvGet, kvSet } from "./db";
 import { emitChat } from "./bus";
 import { streamChat, HttpError, allCachedModels, localBase, LOCAL_PROVIDER_ID, fetchModels, type ToolSpec } from "./providers";
 import { startLlama, installed as installedLocal } from "./local";
@@ -38,7 +38,7 @@ function candidates(modelId: string | undefined, need: { vision?: boolean; code?
   if (id !== "auto") { const [providerId, ...r] = id.split("::"); return [{ providerId, model: r.join("::"), label: r.join("::") }]; }
   const all = allCachedModels().filter((m) => m.status !== "removed" && m.status !== "down" && m.caps.chat !== false && !m.caps.image && !m.caps.audio && !m.caps.video);
   const good = (m: any) => (!need.vision || m.caps.vision) && (!need.code || m.caps.code);
-  const online = all.filter((m) => m.kind === "online-free" && good(m)).sort((a, b) => b.iq - a.iq);
+  const online = all.filter((m) => m.kind === "online-free" && good(m)).sort((a, b) => Number(b.caps.vision) - Number(a.caps.vision) || b.iq - a.iq);
   const local: Candidate[] = localBase() ? [{ providerId: LOCAL_PROVIDER_ID, model: kvGet("local:model") || "local", label: "local" }] : [];
   const o = online.slice(0, 5).map((m) => ({ providerId: m.providerId, model: m.id, label: m.name }));
   return (st.routerPriority === "local" ? [...local, ...o] : [...o, ...local]);
@@ -133,6 +133,10 @@ export async function send(p: { chatId: string; text: string; attachments?: Atta
   // /folder <path>: give the assistant a folder to work in
   const fm = p.text.match(/^\/folder\s+([\s\S]+)$/i);
   if (fm) { const f = fm[1].trim().replace(/^["']|["']$/g, ""); if (!fs.existsSync(f) || !fs.statSync(f).isDirectory()) { reply(`پوشه پیدا نشد / Folder not found: ${f}`); return; } allowFolder(f); const c = get<Chat>("chat", p.chatId); if (c) saveChat({ ...c, workFolder: path.resolve(f) }); reply(`✅ پوشه‌ی کار تنظیم شد / Work folder set:\n${path.resolve(f)}\nهر فایلی که بسازم یا ویرایش کنم همین‌جاست.`); return; }
+  const rm = p.text.match(/^\/(?:موس|mouse)\s+(روشن|خاموش|on|off)$/i);
+  if (rm) { const on = /روشن|on/i.test(rm[1]); kvSet("agents:realmouse", on ? "1" : "0"); reply(on ? "ایجنت‌ها اجازه دارند از موس تو استفاده کنند." : "ایجنت‌ها فقط موس مجازی خودشان را دارند."); return; }
+  const duo = p.text.match(/^\/(?:duo|دو)\s+([^|]+)\|([\s\S]+)$/i);
+  if (duo) { await runDuo(p, [duo[1].trim(), duo[2].trim()]); return; }
   const img = p.text.match(/^\/(image|video)\s+([\s\S]+)/i);
   // asking for a picture in plain words ("عکس یه گربه بساز") also generates it, when an image model is available
   const localImg = installedLocal().some((m) => m.kind === "image");
@@ -152,6 +156,23 @@ export async function send(p: { chatId: string; text: string; attachments?: Atta
     const c = get<Chat>("chat", p.chatId); if (c && history.filter((m) => m.role === "user").length <= 1) saveChat({ ...c, title: p.text.replace(/\s+/g, " ").slice(0, 48) || c.title, ts: Date.now() }); else touch(p.chatId);
   } catch (e: any) { const m: Msg = { id: uid(), role: "assistant", content: "", error: redact(String(e.message || e)), ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m }); emitChat({ chatId: p.chatId, type: "error", msgId: m.id, error: m.error! }); }
   finally { endRun(runId); endRunGrants(runId); }
+}
+/** Two agents in one normal chat: they work in parallel, then each checks and completes the other's result. */
+async function runDuo(p: { chatId: string; modelId?: string; groups?: Record<string, boolean> }, tasks: string[]) {
+  const names = ["ایجنت سبز", "ایجنت نارنجی"];
+  const post = (content: string) => { const m: Msg = { id: uid(), role: "assistant", content, ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m }); return m.id; };
+  const work = async (i: number, prompt: string) => {
+    const runId = uid(); const run = startRun(runId, p.chatId, names[i]);
+    try {
+      const system = `${SYSTEM()}\nYou are "${names[i]}". Your teammate "${names[1 - i]}" works at the same time on: ${tasks[1 - i]}. Do only your own part. For desktop apps use screen_screenshot and ghost_mouse (your own virtual mouse, no waiting for your teammate).`;
+      const r = await runLoop({ chatId: p.chatId, runId, run, history: [{ id: uid(), role: "user", content: prompt, ts: Date.now() }], system, cands: candidates(p.modelId || "auto", {}), groups: p.groups || {}, persist: false, agent: { name: names[i], id: "duo" + i } });
+      post(`**${i ? "🟠" : "🟢"} ${names[i]}**\n\n${r.text}`); return r.text;
+    } catch (e: any) { const t = "Failed: " + redact(String(e.message || e)); post(`**${names[i]}** ${t}`); return t; }
+    finally { endRun(runId); endRunGrants(runId); }
+  };
+  const first = await Promise.all(tasks.map((t, i) => work(i, t)));
+  if (!first.some((t) => t.startsWith("Failed:"))) await Promise.all(tasks.map((t, i) => work(i, `Your task: ${t}\nYour report: ${first[i]}\nTeammate's report: ${first[1 - i]}\nCheck that both parts fit together and fix only your own part if needed. Reply briefly.`)));
+  emitChat({ chatId: p.chatId, type: "done", msgId: "duo" });
 }
 export const stop = (chatId: string) => { for (const r of runs.values()) if (r.chatId === chatId) r.ac.abort(); };
 export { candidates };
