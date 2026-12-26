@@ -5,12 +5,13 @@ import { on } from "@/lib/ipc";
 // Positions come from the main process: desktop actions and the agents' browser windows (mirrored) both use it.
 interface Cur { x: number; y: number; name: string; typing: boolean; seen: number; temp: boolean }
 const hue = (n: string) => n.includes("سبز") ? ["#86efac", "#16a34a"] : n.includes("نارنجی") ? ["#fdba74", "#ea580c"] : ["#7dd3fc", "#2563eb"];
+const REST: Record<string, Cur> = { main: { x: 90, y: 140, name: "PARS ai", typing: false, seen: 0, temp: false } };
 export default function AgentCursor() {
-  const [curs, setCurs] = useState<Record<string, Cur>>({}); const [ripples, setRipples] = useState<{ id: number; x: number; y: number }[]>([]); const rid = useRef(0);
+  const [curs, setCurs] = useState<Record<string, Cur>>(REST); const [ripples, setRipples] = useState<{ id: number; x: number; y: number }[]>([]); const rid = useRef(0);
   useEffect(() => {
     document.documentElement.style.background = "transparent"; document.body.style.background = "transparent";
     const off = on("cursor:pos", (p) => {
-      if (p.hide) { setCurs({}); return; }
+      if (p.hide) { setCurs(REST); return; }
       const key = p.id || "desktop";
       setCurs((c) => ({ ...c, [key]: { x: p.x, y: p.y, name: p.name || "PARS ai", typing: typeof p.typing === "boolean" ? p.typing : c[key]?.typing || false, seen: Date.now(), temp: !!p.id } }));
       if (p.click) { const k = ++rid.current; setRipples((r) => [...r, { id: k, x: p.x, y: p.y }]); setTimeout(() => setRipples((r) => r.filter((q) => q.id !== k)), 600); }

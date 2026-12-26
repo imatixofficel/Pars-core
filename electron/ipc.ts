@@ -1,3 +1,4 @@
+import { startLive, stopLive, liveAudio } from "./gemini-live";
 import { ipcMain, dialog, shell, app, BrowserWindow, globalShortcut } from "electron";
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +22,7 @@ import * as S from "./scheduler";
 import { extractText } from "./rag";
 import type { Attachment, Msg } from "../shared/types";
 import { stt } from "./media";
+import { screenshot } from "./computer";
 import { broadcast } from "./bus";
 
 const h = (ch: string, fn: (...a: any[]) => any) => ipcMain.handle(ch, async (_e, ...a) => { try { return await fn(...a); } catch (e: any) { throw new Error(String(e?.message || e)); } });
@@ -77,6 +79,13 @@ export function registerIpc(registerEmergency: () => void, win: () => BrowserWin
   h("studio:tts", async (text: string, o: any) => M.tts(text, o || JSON.parse(kvGet("studio:tts") || "{}")));
   h("studio:gallery", () => { const d = dir("gallery"); return fs.readdirSync(d).map((f) => ({ name: f, path: path.join(d, f), ts: fs.statSync(path.join(d, f)).mtimeMs })).sort((a, b) => b.ts - a.ts).slice(0, 200); });
   h("studio:deleteItem", (p: string) => { if (path.dirname(p) === dir("gallery")) fs.unlinkSync(p); });
+  ipcMain.handle("voice:liveStart", (e) => startLive(e.sender));
+  h("voice:liveStop", () => stopLive()); h("voice:pcm", (d: string) => liveAudio(d));
+  h("voice:ask", async (text: string) => {
+    const shot = getSettings().sendScreenshotsOnline ? await screenshot() : undefined;
+    await Chat.send({ chatId: "voicebar", text, groups: { screen: true, apps: true, web: true }, attachments: shot ? [{ name: "screen.png", mime: "image/png", dataUrl: shot.dataUrl } as any] : undefined });
+    const m = Chat.getMessages("voicebar").filter((x) => x.role === "assistant").pop(); return m?.error || m?.content || "";
+  });
   h("voice:transcribe", async (buf: ArrayBuffer, ext: string) => { const f = path.join(dir("tmp"), uid() + "." + ext); fs.writeFileSync(f, Buffer.from(buf)); try { return await stt(f, JSON.parse(kvGet("studio:stt") || '{"source":"local"}')); } finally { fs.unlinkSync(f); } });
   // ---- access / logs ----
   h("access:apps", () => A.scanApps()); h("access:rescan", () => A.scanApps(true));

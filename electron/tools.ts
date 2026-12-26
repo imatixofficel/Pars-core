@@ -11,6 +11,7 @@ import * as C from "./computer";
 import * as H from "./human";
 import { screen } from "electron";
 import { ghost } from "./ghost";
+import { photoshopJsx } from "./photoshop";
 import { settledFrame, elements } from "./live";
 import { createFile } from "./docs-create";
 import { addMemory, removeMemory, listMemory, search as projectSearch } from "./rag";
@@ -21,7 +22,7 @@ import { addLesson, searchKnowledge } from "./studio";
 import { buildAnimation } from "./animation";
 import { get as dbGet } from "./db";
 
-export interface ToolCtx extends PCtx { run: Run; msgId: string; isLocal: boolean; projectId?: string; groups: Record<string, boolean>; shotAllowed?: boolean; agent?: { name: string; id?: string } }
+export interface ToolCtx extends PCtx { batch?: boolean; run: Run; msgId: string; isLocal: boolean; projectId?: string; groups: Record<string, boolean>; shotAllowed?: boolean; agent?: { name: string; id?: string } }
 export interface ToolResult { text: string; images?: string[] }
 interface Tool { spec: ToolSpec; group: string; run: (a: any, c: ToolCtx) => Promise<string | ToolResult> }
 
@@ -100,7 +101,7 @@ const tools: Tool[] = [
   { group: "media", spec: { name: "animation_build", description: "Build the finished animation video: joins scenes (each a video clip OR an image with slow zoom, plus optional voice audio and subtitle text) with small fade cuts, optional background music and burned-in subtitles. All file paths must be inside allowed folders. Output: final.mp4 and subtitles.srt in the folder.", parameters: obj({ folder: S, scenes: { type: "array", items: { type: "object", properties: { video: S, image: S, audio: S, text: S, duration: { type: "number" } } } }, width: { type: "number" }, height: { type: "number" }, fps: { type: "number" }, music: S, subtitles: { type: "boolean" }, transition: { type: "string", enum: ["fade", "cut"] }, subtitleStyle: { type: "object", description: "optional: {fontFile, size (1 = normal), color (#RRGGBB), outline, position: bottom|middle|top, box: true|false}", properties: { fontFile: S, size: { type: "number" }, color: S, outline: S, position: S, box: { type: "boolean" } } } }, ["folder", "scenes"]) },
     run: async (a, c) => { await need(c, "explorer", 2, "build a video"); const folder = fsPath(a.folder, c); const chk = (f?: string) => (f ? fsPath(f, c) : undefined); const scenes = (a.scenes as any[]).map((s) => ({ video: chk(s.video), image: chk(s.image), audio: chk(s.audio), text: s.text, duration: s.duration })); const r = await buildAnimation({ folder, scenes, width: a.width, height: a.height, fps: a.fps, music: chk(a.music), subtitles: a.subtitles, transition: a.transition, subtitleStyle: a.subtitleStyle ? { ...a.subtitleStyle, fontFile: chk(a.subtitleStyle.fontFile) } : undefined }, (m) => addLog({ kind: "info", chatId: c.chatId, detail: m }), (kill) => c.run.children.add({ kill })); addLog({ kind: "tool", chatId: c.chatId, appId: "explorer", tool: "animation_build", detail: r.file, undo: { type: "delete-created", to: r.file } }); return `Done. ${r.seconds}s video: ${r.file}${r.srt ? "\nSubtitles: " + r.srt : ""}`; } },
   { group: "memory", spec: { name: "teach_lesson", description: "Save a lesson so you remember it in every future chat (only inside a custom model). title = short name, text = what you learned or were taught (how a program works, a rule, a preference).", parameters: obj({ title: S, text: S }, ["title", "text"]) }, run: async (a, c) => { const id = c.agent?.id; if (!id) throw new Error("teach_lesson only works inside a custom model (My model page)."); addLesson(id, a.title, a.text); return "Lesson saved."; } },
-  { group: "apps", spec: { name: "app_launch", description: "Open an installed app (needs Computer use access to that app).", parameters: obj({ app: S }, ["app"]) }, run: async (a, c) => { const ap = await resolveApp(a.app); await need(c, ap.id, 3, "open and control the app"); const info = (await scanApps()).find((x) => x.id === ap.id); let exe = info?.exe; if (ap.id === "afterfx") exe = C.afterFxExe(); if (ap.id === "browser") { await C.browserPage(getSettings().allowedDomains, getSettings().blockedDomains); return "Browser opened."; } if (ap.id === "terminal") exe = "wt.exe"; if (ap.id === "explorer") exe = "explorer.exe"; if (ap.id === "vscode" && !exe) exe = C.vscodeExe(); if (!exe) throw new Error("Could not find the executable for " + ap.name); if (process.platform === "win32" && (await C.isRunning(exe))) { await C.focusExe(exe); addLog({ kind: "tool", chatId: c.chatId, appId: ap.id, tool: "app_launch", detail: "already running - focused" }); return ap.name + " is already open - I brought it to the front instead of opening it again."; } C.launch(exe); addLog({ kind: "tool", chatId: c.chatId, appId: ap.id, tool: "app_launch", detail: exe }); return "Launched " + ap.name; } },
+  { group: "apps", spec: { name: "app_launch", description: "Open an installed app (needs Computer use access to that app).", parameters: obj({ app: S }, ["app"]) }, run: async (a, c) => { const ap = await resolveApp(a.app); await need(c, ap.id, 3, "open and control the app"); const info = (await scanApps()).find((x) => x.id === ap.id); let exe = info?.exe; if (ap.id === "afterfx") exe = C.afterFxExe(); if (ap.id === "browser") { await C.browserPage(getSettings().allowedDomains, getSettings().blockedDomains); return "Browser opened."; } if (ap.id === "terminal") exe = "wt.exe"; if (ap.id === "explorer") exe = "explorer.exe"; if (ap.id === "vscode" && !exe) exe = C.vscodeExe(); if (!exe) throw new Error("Could not find the executable for " + ap.name); if (process.platform === "win32" && (await C.isRunning(exe))) { await C.focusExe(exe); addLog({ kind: "tool", chatId: c.chatId, appId: ap.id, tool: "app_launch", detail: "already running - focused" }); return ap.name + " is already open - I brought it to the front instead of opening it again."; } C.launch(exe); await new Promise((r) => setTimeout(r, 1500)); addLog({ kind: "tool", chatId: c.chatId, appId: ap.id, tool: "app_launch", detail: exe }); return "Launched " + ap.name; } },
   { group: "apps", spec: { name: "ae_run_jsx", description: "Run an ExtendScript (JSX) in Adobe After Effects and get the result back: the value of the last expression, or the error text (needs Computer use access to After Effects). One undo step. Preferred over clicking.", parameters: obj({ code: S }, ["code"]) }, run: async (a, c) => { await need(c, "afterfx", 3, "run a script inside After Effects"); setControlling(c.run, true); const r = await C.runJsxWait(a.code); addLog({ kind: "tool", chatId: c.chatId, appId: "afterfx", tool: "ae_run_jsx", detail: a.code.slice(0, 500) }); return (r.ok ? "" : "FAILED: ") + r.message; } },
   { group: "screen", spec: { name: "screen_screenshot", description: "Look at the screen (needs Reading access to the app, which must be the active window). You act like a person: look, then move the mouse, click, type. Use direct tools first when they exist.", parameters: obj({ app: S }, ["app"]) }, run: async (a, c) => { const ap = await resolveApp(a.app); await need(c, ap.id, 1, "look at the app"); if (!c.agent) await inApp(ap); if (!c.isLocal && !c.shotAllowed && !getSettings().sendScreenshotsOnline) { const r = await ask({ id: uid(), chatId: c.chatId, kind: "confirm", title: "Send screenshots to an online model?", detail: "The screenshot may show private information and will be sent to this model's server." }, c.signal); if (r.decision !== "allow" && r.decision !== "once") throw new PermissionError("Screenshot not sent."); c.shotAllowed = true; } const s = await C.screenshot(); lastShot = { w: s.w, h: s.h }; addLog({ kind: "step", chatId: c.chatId, appId: ap.id, tool: "screen_screenshot", detail: "screenshot", screenshot: s.path }); return { text: `Screenshot ${s.w}x${s.h}. Give pixel coordinates from THIS image to the mouse tools.`, images: [s.dataUrl] }; } },
   { group: "screen", spec: { name: "mouse_move", description: "Move the visible mouse cursor to screenshot coordinates, like a person would (curved path).", parameters: obj({ app: S, x: { type: "number" }, y: { type: "number" } }, ["app", "x", "y"]) }, run: async (a, c) => { const ap = await resolveApp(a.app); await need(c, ap.id, 3, "move the mouse inside the app"); if (!lastShot) throw new Error("Take a screenshot first."); await inApp(ap); setControlling(c.run, true); const p = H.shotToScreen(a.x, a.y, lastShot.w, lastShot.h); H.setActor(c.agent); await H.moveTo(p.x, p.y, c.run); return "Moved."; } },
@@ -132,7 +133,7 @@ for (const t of tools.filter((t) => t.group === "screen" && !["screen_screenshot
   const act = t.run;
   t.run = async (a, c) => {
     const out = await act(a, c);
-    if (!lastShot || !(c.isLocal || c.shotAllowed || getSettings().sendScreenshotsOnline)) return out;
+    if (c.batch || !lastShot || !(c.isLocal || c.shotAllowed || getSettings().sendScreenshotsOnline)) return out;
     const f = await settledFrame(c.signal); lastShot = { w: f.w, h: f.h };
     const r = typeof out === "string" ? { text: out } : out;
     return { text: `${r.text}\nLive view attached (${f.w}x${f.h}).`, images: [f.dataUrl] };
@@ -146,16 +147,51 @@ for (const t of tools.filter((t) => t.group === "screen" && !["screen_screenshot
   t.run = async (a, c) => { if (c.agent && kvGet("agents:realmouse") !== "1") throw new Error("The user's mouse is off limits. Use ghost_mouse."); return act(a, c); };
 }
 
+export const setShot = (w: number, h: number) => { lastShot = { w, h }; };
+export const liveSpecs = () => tools.filter((t) => ["app_launch", "ghost_mouse", "do_steps", "ps_run_jsx"].includes(t.spec.name)).map((t) => t.spec);
+
+// Many actions in one model turn: the model plans once, the app runs them back to back.
+tools.push({ group: "screen", spec: { name: "do_steps", description: "PREFERRED: run several actions in a row without thinking between them. Each step is {tool, args}, e.g. app_launch then ghost_mouse steps. Stops at the first failure and returns one final live view. Only include steps whose coordinates you already know.", parameters: obj({ steps: { type: "array", maxItems: 15, items: { type: "object", properties: { tool: S, args: { type: "object" } }, required: ["tool", "args"] } } }, ["steps"]) }, run: async (a, c) => {
+  const log: string[] = [];
+  for (const [i, s] of ((a.steps || []) as { tool: string; args: any }[]).slice(0, 15).entries()) {
+    if (c.signal.aborted) break;
+    if (s.tool === "do_steps") continue;
+    try { await executeTool(s.tool, s.args, { ...c, batch: true }); log.push(`${i + 1}. ${s.tool}: done`); await new Promise((r) => setTimeout(r, 150)); }
+    catch (e: any) { log.push(`${i + 1}. ${s.tool}: FAILED - ${e.message}`); break; }
+  }
+  if (!lastShot || !(c.isLocal || c.shotAllowed || getSettings().sendScreenshotsOnline)) return log.join("\n");
+  const f = await settledFrame(c.signal); lastShot = { w: f.w, h: f.h };
+  return { text: log.join("\n"), images: [f.dataUrl] }; } });
+
+const psAllowed = new Set<string>();
+tools.push({ group: "apps", spec: { name: "ps_run_jsx", description: "Draw and edit in Adobe Photoshop by script (ExtendScript): much faster than clicking. Write the WHOLE design in one script (new document, layers, selections, fills, paths, text). Returns the last value or the error; fix and rerun on error.", parameters: obj({ code: S }, ["code"]) }, run: async (a, c) => {
+  const ap = await resolveApp("photoshop"); await need(c, ap.id, 3, "run a script inside Photoshop");
+  if (!psAllowed.has(c.chatId)) { // scripts can also touch files, so the user sees the first one of each chat
+    const r = await ask({ id: uid(), chatId: c.chatId, kind: "confirm", title: "Run scripts in Photoshop for this chat?", detail: String(a.code).slice(0, 1500) }, c.signal);
+    if (r.decision !== "allow" && r.decision !== "once") throw new PermissionError("Script not run.");
+    psAllowed.add(c.chatId);
+  }
+  const out = await photoshopJsx(a.code);
+  addLog({ kind: "tool", chatId: c.chatId, appId: ap.id, tool: "ps_run_jsx", detail: String(a.code).slice(0, 500) });
+  return out; } });
+
 export const GROUPS = ["ask", "web", "code", "docs", "memory", "projects", "files", "browser", "apps", "screen", "media", "mcp"];
 export async function toolSpecs(groups: Record<string, boolean>): Promise<ToolSpec[]> {
   const on = (g: string) => g === "ask" || groups[g] !== false; const base = tools.filter((t) => on(t.group) && !AB_NAMES.has(t.spec.name)).map((t) => t.spec);
   const br = on("browser") ? AB.specs : [];
   const mcp = on("mcp") ? (await mcpTools()).map((m) => m.spec) : []; return [...base, ...br, ...mcp];
 }
+const opened = new Map<string, number>(); const repeats = new Map<string, { sig: string; n: number }>();
 export async function executeTool(name: string, args: any, c: ToolCtx): Promise<ToolResult> {
+  // stop loops: the same action over and over, or reopening an app that was just opened
+  const sig = name + JSON.stringify(args || {}); const r = repeats.get(c.runId); const n = r?.sig === sig ? r.n + 1 : 1; repeats.set(c.runId, { sig, n });
+  if (!c.batch && n > 2 && !/screenshot|elements|scroll|press/.test(name)) return { text: "Not repeated: you already did this exact action twice. Look at the screen and do something different, or tell the user what is blocking you." };
   const br = await AB.run(name, args || {}, c);
   if (br !== undefined) return typeof br === "string" ? { text: redact(br) } : { ...br, text: redact(br.text) };
   const t = tools.find((x) => x.spec.name === name);
+  const appKey = name === "app_launch" ? String(args?.app).toLowerCase() : "";
+  if (appKey && Date.now() - (opened.get(appKey) || 0) < 30000) return { text: "That app was opened a moment ago. Do not open it again; take a screenshot and continue." };
+  if (appKey && t) { const out = await t.run(args || {}, c); opened.set(appKey, Date.now()); return typeof out === "string" ? { text: redact(out) } : { ...out, text: redact(out.text) }; }
   if (t) { const r = await t.run(args || {}, c); return typeof r === "string" ? { text: redact(r) } : { ...r, text: redact(r.text) }; }
   const m = (await mcpTools()).find((x) => x.spec.name === name);
   if (m) { await requireLevel(c, "mcp-" + m.server.id, 2, `use the MCP server "${m.server.name}"`); const r = await callMcp(m.server, m.tool, args); addLog({ kind: "tool", chatId: c.chatId, appId: "mcp-" + m.server.id, tool: name, detail: JSON.stringify(args).slice(0, 500) }); return { text: await guard(c, "mcp:" + m.server.name, r) }; }

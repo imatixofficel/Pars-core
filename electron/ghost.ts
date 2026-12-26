@@ -39,8 +39,8 @@ const last: Record<string, { x: number; y: number }> = {};
 async function glide(who: { id: string; name: string }, x: number, y: number, click: boolean) {
   cursorShow();
   const from = last[who.id] || { x: 40, y: 40 };
-  for (let i = 1; i <= 12; i++) {
-    broadcast("cursor:pos", { ...who, x: from.x + ((x - from.x) * i) / 12, y: from.y + ((y - from.y) * i) / 12, click: click && i === 12 });
+  for (let i = 1; i <= 5; i++) {
+    broadcast("cursor:pos", { ...who, x: from.x + ((x - from.x) * i) / 5, y: from.y + ((y - from.y) * i) / 5, click: click && i === 5 });
     await new Promise((r) => setTimeout(r, 16));
   }
   last[who.id] = { x, y };

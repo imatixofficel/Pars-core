@@ -20,7 +20,7 @@ import { setCursorShow } from "./cursorbus";
 let win: BrowserWindow | undefined; let overlay: BrowserWindow | undefined; let cursorWin: BrowserWindow | undefined;
 setMainWindowGetter(() => win);
 let cursorIdle: NodeJS.Timeout | undefined;
-setCursorShow(() => { try { const c = ensureCursorWin(); if (!c.isVisible()) c.showInactive(); clearTimeout(cursorIdle); cursorIdle = setTimeout(() => { if (!anyControlling()) cursorWin?.hide(); }, 5000); } catch { /* ignore */ } });
+setCursorShow(() => { try { const c = ensureCursorWin(); if (!c.isVisible()) c.showInactive(); clearTimeout(cursorIdle); cursorIdle = setTimeout(() => { }, 5000); } catch { /* ignore */ } });
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
@@ -33,23 +33,29 @@ function hardenNav(w: BrowserWindow) {
 function createWindow() {
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 900, minHeight: 600, show: false, backgroundColor: "#15151a", title: "Pars ai", icon: path.join(__dirname, "../resources/icon.png"), webPreferences: webPrefs });
   Menu.setApplicationMenu(null); hardenNav(win); win.loadURL(url("")); win.once("ready-to-show", () => win!.show());
-  win.on("closed", () => { win = undefined; closeAllViews(); overlay?.close(); cursorWin?.close(); });
+  win.on("closed", () => { win = undefined; closeAllViews(); overlay?.close(); cursorWin?.close(); bar?.close(); });
 }
 function ensureOverlay() {
   if (overlay) return overlay; const { width } = screen.getPrimaryDisplay().workAreaSize;
   overlay = new BrowserWindow({ width: 440, height: 64, x: Math.round((width - 440) / 2), y: 12, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, show: false, webPreferences: webPrefs });
   overlay.setAlwaysOnTop(true, "screen-saver"); hardenNav(overlay); overlay.loadURL(url("overlay")); overlay.on("closed", () => (overlay = undefined)); return overlay;
 }
+let bar: BrowserWindow | undefined;
+function ensureBar() {
+  if (bar) return bar; const { width } = screen.getPrimaryDisplay().workAreaSize;
+  bar = new BrowserWindow({ width: 460, height: 250, x: Math.round((width - 460) / 2), y: 0, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, hasShadow: false, webPreferences: webPrefs });
+  bar.setAlwaysOnTop(true, "screen-saver"); hardenNav(bar); bar.loadURL(url("voicebar")); bar.on("closed", () => (bar = undefined)); return bar;
+}
 function ensureCursorWin() {
   if (cursorWin) return cursorWin; const b = screen.getPrimaryDisplay().bounds;
   cursorWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, frame: false, transparent: true, alwaysOnTop: true, resizable: false, movable: false, skipTaskbar: true, focusable: false, hasShadow: false, show: false, webPreferences: webPrefs });
   cursorWin.setIgnoreMouseEvents(true); cursorWin.setAlwaysOnTop(true, "screen-saver"); hardenNav(cursorWin); cursorWin.loadURL(url("cursor")); cursorWin.on("closed", () => (cursorWin = undefined)); return cursorWin;
 }
-const send = (ch: string, p: any) => { for (const w of [win, overlay, cursorWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, p); };
-function registerEmergency() { globalShortcut.unregisterAll(); try { globalShortcut.register(getSettings().emergencyKey, () => emergencyStop("global shortcut")); } catch {} }
+const send = (ch: string, p: any) => { for (const w of [win, overlay, cursorWin, bar]) if (w && !w.isDestroyed()) w.webContents.send(ch, p); };
+function registerEmergency() { globalShortcut.unregisterAll(); try { globalShortcut.register(getSettings().emergencyKey, () => emergencyStop("global shortcut")); globalShortcut.register("CommandOrControl+Shift+Space", () => ensureBar().webContents.send("overlay:state", "toggle")); } catch {} }
 function broadcastControl() {
   const st = { controlling: anyControlling(), paused: [...runs.values()].some((r) => r.paused), runs: [...runs.values()].map((r) => ({ id: r.id, label: r.label, steps: r.steps })) };
-  send("control:state", st); const o = ensureOverlay(); const c = ensureCursorWin(); if (st.controlling) { o.showInactive(); c.showInactive(); } else { o.hide(); c.hide(); }
+  send("control:state", st); const o = ensureOverlay(); const c = ensureCursorWin(); if (st.controlling) { o.showInactive(); c.showInactive(); } else { o.hide(); }
 }
 async function refreshModels() { for (const p of allProviders()) if (hasKey(p.id) || p.id === "zen") { try { await fetchModels(p.id); } catch { /* offline or no key: keep cache */ } } }
 
@@ -57,7 +63,7 @@ app.whenReady().then(async () => {
   initDb(); dir("models"); dir("outputs"); dir("gallery");
   protocol.handle("pars-media", (req) => { let p = decodeURIComponent(new URL(req.url).pathname); if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1); const full = path.resolve(p); const ok = [dir("gallery"), dir("outputs")].some((d) => full.startsWith(d)); return ok ? net.fetch(pathToFileURL(full).toString(), { headers: req.headers as any }) : new Response("forbidden", { status: 403 }); });
   setEmitter((e) => send("chat:event", e)); setBroadcast((c, p) => send(c, p)); setAskSender((chatId, req) => send("chat:event", { chatId, type: "ask", req }));
-  registerIpc(registerEmergency, () => win); registerEmergency(); onRunsChange(broadcastControl); createWindow(); startScheduler();
+  registerIpc(registerEmergency, () => win); registerEmergency(); onRunsChange(broadcastControl); createWindow(); startScheduler(); ensureBar(); ensureCursorWin().showInactive();
   // class notes: capture the screen + the computer's sound (Windows loopback) when the PARS ai window asks for it
   session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => { void desktopCapturer.getSources({ types: ["screen"] }).then((src) => cb({ video: src[0], audio: "loopback" })).catch(() => cb({})); });
   setTimeout(() => void ensureLocalRunning().then(async (ok) => { if (ok) { try { await fetchModels(LOCAL_PROVIDER_ID); } catch { /* ignore */ } } }), 2500);

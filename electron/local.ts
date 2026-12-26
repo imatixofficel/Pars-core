@@ -49,7 +49,16 @@ export async function installModel(kind: "text" | "image" | "audio", entry: any)
   const extra: string[] = []; for (const x of entry.extra || []) extra.push(await download(entry.id + ":x", hfUrl(entry.repo, x), path.join(base, path.basename(x)), entry.name));
   put("localmodel", { id: entry.id, catalogId: entry.id, kind, name: entry.name, path: dest, extra } as InstalledModel); return dest;
 }
-export function removeModel(id: string) { const m = get<InstalledModel>("localmodel", id); if (m) { try { fs.unlinkSync(m.path); } catch {} del("localmodel", id); } }
+/** Stops the model if it is running (Windows locks open files), deletes all its files, and reports failure. */
+export async function removeModel(id: string) {
+  const m = get<InstalledModel>("localmodel", id); if (!m) return;
+  if (kvGet("local:model") === id) { const p = llama; stopLlama(); if (p && p.exitCode === null) await new Promise<void>((r) => { p.once("exit", () => r()); setTimeout(r, 5000); }); del("modelcache", "local"); }
+  for (const f of [m.path, ...(m.extra || [])]) for (const file of [f, f + ".part"]) {
+    try { await fs.promises.rm(file, { force: true, maxRetries: 8, retryDelay: 300 }); }
+    catch (e: any) { throw new Error(`Could not delete ${file} (${e.code}). Close any program using it, then try again.`); }
+  }
+  del("localmodel", id);
+}
 
 // ---- runtimes (llama.cpp, stable-diffusion.cpp, whisper.cpp, piper) downloaded from their official GitHub releases on demand ----
 const RT_PICK: Record<string, (assets: string[], hw: Hardware) => string | undefined> = {
@@ -110,7 +119,7 @@ export async function startLlama(modelId: string): Promise<string> {
   const exe = await ensureRuntime("llama"); const hw = await hardware();
   const gpu = /vulkan|cuda|hip/i.test(exe) || hw.vramGB > 0; const ngl = gpu ? ["-ngl", "99"] : [];
   // try the best settings first, then simpler ones (older/newer llama.cpp builds, low memory GPUs)
-  const attempts: string[][] = [[...ngl, "--jinja", "-c", "4096"], [...ngl, "-c", "4096"], ["-c", "2048"]]; let last = "";
+  const attempts: string[][] = [[...ngl, "--jinja", "-c", "16384"], [...ngl, "--jinja", "-c", "8192"], [...ngl, "-c", "8192"], ["--jinja", "-c", "8192"], ["-c", "4096"]]; let last = "";
   for (const extra of attempts) {
     const port = 18000 + Math.floor(Math.random() * 1000);
     const r = await tryStart(exe, ["-m", m.path, "--host", "127.0.0.1", "--port", String(port), ...extra], port, modelId);

@@ -7,10 +7,10 @@ const peek = async () => (await desktopCapturer.getSources({ types: ["screen"], 
 
 /** Watches the screen until it stops changing (max 4s), then returns one sharp frame. */
 export async function settledFrame(signal?: AbortSignal) {
-  await sleep(150);
+  await sleep(60);
   let prev = await peek();
   for (const end = Date.now() + 4000; Date.now() < end && !signal?.aborted; ) {
-    await sleep(200);
+    await sleep(100);
     const next = await peek();
     if (next.equals(prev)) break;
     prev = next;

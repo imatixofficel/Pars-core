@@ -27,7 +27,7 @@ export async function screenshot(): Promise<{ path: string; dataUrl: string; w: 
   const src = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: Math.round(d.size.width * sf), height: Math.round(d.size.height * sf) } });
   const img = src[0].thumbnail; const small = img.getSize().width > 1568 ? img.resize({ width: 1568 }) : img;
   const p = path.join(dir("shots"), `${uid()}.png`); fs.writeFileSync(p, small.toPNG());
-  const sz = small.getSize(); return { path: p, dataUrl: "data:image/png;base64," + small.toPNG().toString("base64"), w: sz.width, h: sz.height };
+  const sz = small.getSize(); return { path: p, dataUrl: "data:image/jpeg;base64," + small.toJPEG(75).toString("base64"), w: sz.width, h: sz.height };
 }
 // ---------- launching apps / scripting ----------
 export function launch(exe: string, args: string[] = [], run?: Run) {
