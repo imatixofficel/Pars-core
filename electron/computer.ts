@@ -25,9 +25,9 @@ export const trash = (p: string) => shell.trashItem(p);
 export async function screenshot(): Promise<{ path: string; dataUrl: string; w: number; h: number }> {
   const d = screen.getPrimaryDisplay(); const sf = d.scaleFactor;
   const src = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: Math.round(d.size.width * sf), height: Math.round(d.size.height * sf) } });
-  const img = src[0].thumbnail; const small = img.getSize().width > 1568 ? img.resize({ width: 1568 }) : img;
+  const img = src[0].thumbnail; const small = img.getSize().width > 1280 ? img.resize({ width: 1280 }) : img; // smaller picture = fewer tokens
   const p = path.join(dir("shots"), `${uid()}.png`); fs.writeFileSync(p, small.toPNG());
-  const sz = small.getSize(); return { path: p, dataUrl: "data:image/jpeg;base64," + small.toJPEG(75).toString("base64"), w: sz.width, h: sz.height };
+  const sz = small.getSize(); return { path: p, dataUrl: "data:image/jpeg;base64," + small.toJPEG(70).toString("base64"), w: sz.width, h: sz.height };
 }
 // ---------- launching apps / scripting ----------
 export function launch(exe: string, args: string[] = [], run?: Run) {
@@ -95,7 +95,7 @@ void addLog;
 /** Is a program with this executable name already running? (so we do not open a second copy) */
 export function isRunning(exe: string): Promise<boolean> { const n = path.basename(exe); return new Promise((res) => execFile("tasklist", ["/FI", `IMAGENAME eq ${n}`, "/NH"], { windowsHide: true }, (e, out) => res(!e && String(out).toLowerCase().includes(n.toLowerCase())))); }
 /** Bring an already-running program to the front. */
-export function focusExe(exe: string): Promise<void> { const n = path.basename(exe).replace(/\.exe$/i, "").replace(/[^\w.\- ]/g, ""); const ps = `$p = Get-Process -Name '${n}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($p) { Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) }`; return new Promise((res) => execFile("powershell", ["-NoProfile", "-Command", ps], { windowsHide: true }, () => res())); }
+export function focusExe(exe: string): Promise<void> { const n = path.basename(exe).replace(/\.exe$/i, "").replace(/[^\w.\- ]/g, ""); const ps = `$p = Get-Process -Name '${n}' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($p) { Add-Type -Name W -Namespace P -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr h, int c);'; [void][P.W]::ShowWindowAsync($p.MainWindowHandle, 3); Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) }`; return new Promise((res) => execFile("powershell", ["-NoProfile", "-Command", ps], { windowsHide: true }, () => res())); }
 
 /** Run ExtendScript in After Effects and wait for the answer: the last expression value (or an error) is written to a file and returned. Runs inside one undo step. */
 export async function runJsxWait(jsx: string, timeoutMs = 90000): Promise<{ ok: boolean; message: string }> {

@@ -11,6 +11,9 @@ export class PermissionError extends Error { constructor(msg: string, public loc
 
 // Built-in "apps". Everything defaults to level 0 (no access).
 export const BUILTIN_APPS: (AppEntry & { aliases: RegExp })[] = [
+  { id: "screen", name: "صفحه‌ی نمایش / Screen", builtin: true, aliases: /^(screen|desktop|display|صفحه.*|دسکتاپ)$/i },
+  { id: "paint", name: "Paint", builtin: true, aliases: /^(ms ?paint|paint|نقاشی|پینت)$/i },
+  { id: "notepad", name: "Notepad", builtin: true, aliases: /^(notepad|نوت ?پد)$/i },
   { id: "explorer", name: "File Explorer / Files", builtin: true, aliases: /(explorer|اکسپلورر|فایل(‌|\s)?ها|پوشه|files?\b)/i },
   { id: "browser", name: "Browser", builtin: true, aliases: /(browser|مرورگر|chrome|edge|firefox|وب)/i },
   { id: "terminal", name: "Terminal / PowerShell", builtin: true, aliases: /(terminal|ترمینال|powershell|cmd|shell)/i },

@@ -1,3 +1,4 @@
+import { onPointerBusy } from "./human";
 import { app, ipcMain, BrowserWindow, globalShortcut, protocol, net, shell, screen, Menu, session, desktopCapturer } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -37,19 +38,26 @@ function createWindow() {
 }
 function ensureOverlay() {
   if (overlay) return overlay; const { width } = screen.getPrimaryDisplay().workAreaSize;
-  overlay = new BrowserWindow({ width: 440, height: 64, x: Math.round((width - 440) / 2), y: 12, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, show: false, webPreferences: webPrefs });
+  overlay = new BrowserWindow({ width: 440, height: 64, x: Math.round((width - 440) / 2), y: 72, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, show: false, webPreferences: webPrefs });
   overlay.setAlwaysOnTop(true, "screen-saver"); hardenNav(overlay); overlay.loadURL(url("overlay")); overlay.on("closed", () => (overlay = undefined)); return overlay;
 }
 let bar: BrowserWindow | undefined;
+// Fixed transparent window; clicks pass through everywhere except on the box, which animates inside it.
+// (No content protection: on Windows it can make a transparent window disappear completely.)
 function ensureBar() {
-  if (bar) return bar; const { width } = screen.getPrimaryDisplay().workAreaSize;
-  bar = new BrowserWindow({ width: 380, height: 58, x: Math.round((width - 380) / 2), y: 0, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, hasShadow: false, webPreferences: webPrefs });
-  bar.setAlwaysOnTop(true, "screen-saver"); bar.setContentProtection(true); hardenNav(bar); bar.loadURL(url("voicebar")); bar.on("closed", () => (bar = undefined)); return bar; // content protection keeps the bar out of screenshots
+  if (bar) return bar; const { x, y, width } = screen.getPrimaryDisplay().workArea;
+  bar = new BrowserWindow({ width: 420, height: 440, x: x + Math.round((width - 420) / 2), y, frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, focusable: false, hasShadow: false, show: false, webPreferences: webPrefs });
+  bar.setAlwaysOnTop(true, "screen-saver"); bar.setIgnoreMouseEvents(true, { forward: true }); hardenNav(bar);
+  bar.once("ready-to-show", () => { bar?.showInactive(); bar?.moveTop(); });
+  bar.loadURL(url("voicebar")); bar.on("closed", () => (bar = undefined)); return bar;
 }
-// the window is only as tall as the box, so it does not block clicks below it
-ipcMain.handle("app:barHeight", (_e, h: number) => { if (bar && !bar.isDestroyed()) bar.setBounds({ ...bar.getBounds(), height: Math.max(58, Math.min(480, Math.round(h))) }); });
+ipcMain.handle("app:barHit", (_e, on: boolean) => { if (bar && !bar.isDestroyed()) bar.setIgnoreMouseEvents(!on, { forward: true }); });
 // takes the keyboard only while the user is typing in the box
 ipcMain.handle("app:barFocus", (_e, on: boolean) => { if (!bar || bar.isDestroyed()) return; bar.setFocusable(on); if (on) bar.focus(); else bar.blur(); bar.setAlwaysOnTop(true, "screen-saver"); bar.setSkipTaskbar(true); });
+// Windows has a privacy switch that blocks the microphone for desktop apps
+ipcMain.handle("app:micSettings", () => shell.openExternal("ms-settings:privacy-microphone"));
+// while PARS is clicking or drawing, the bar must not catch those clicks
+onPointerBusy((on) => { if (on && bar && !bar.isDestroyed()) bar.setIgnoreMouseEvents(true, { forward: true }); if (cursorWin && !cursorWin.isDestroyed()) cursorWin.moveTop(); });
 function ensureCursorWin() {
   if (cursorWin) return cursorWin; const b = screen.getPrimaryDisplay().bounds;
   cursorWin = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, frame: false, transparent: true, alwaysOnTop: true, resizable: false, movable: false, skipTaskbar: true, focusable: false, hasShadow: false, show: false, webPreferences: webPrefs });
@@ -69,6 +77,8 @@ app.whenReady().then(async () => {
   setEmitter((e) => send("chat:event", e)); setBroadcast((c, p) => send(c, p)); setAskSender((chatId, req) => send("chat:event", { chatId, type: "ask", req }));
   registerIpc(registerEmergency, () => win); registerEmergency(); onRunsChange(broadcastControl); createWindow(); startScheduler(); ensureBar(); ensureCursorWin().showInactive();
   // class notes: capture the screen + the computer's sound (Windows loopback) when the PARS ai window asks for it
+  // microphone for our own windows only (the built-in browser uses another session and stays blocked)
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(wc.getURL().startsWith(DEV || "file://") || perm === "clipboard-sanitized-write"));
   session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => { void desktopCapturer.getSources({ types: ["screen"] }).then((src) => cb({ video: src[0], audio: "loopback" })).catch(() => cb({})); });
   setTimeout(() => void ensureLocalRunning().then(async (ok) => { if (ok) { try { await fetchModels(LOCAL_PROVIDER_ID); } catch { /* ignore */ } } }), 2500);
   setTimeout(() => { void scanApps(); void refreshModels(); }, 3000); setInterval(refreshModels, 3 * 3600 * 1000);

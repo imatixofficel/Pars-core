@@ -5,15 +5,19 @@ import * as C from "./computer";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const peek = async () => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 320, height: 180 } }))[0].thumbnail.toBitmap();
 
-/** Watches the screen until it stops changing (max 4s), then returns one sharp frame. */
+/** True when two tiny frames are practically equal (a blinking cursor does not count). */
+export function sameFrame(a: Buffer, b: Buffer) {
+  if (a.length !== b.length) return false;
+  let diff = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) diff++;
+  return diff <= a.length / 4 * 0.002;
+}
+/** Lets the screen finish drawing (still for two checks, at most about 3s), then returns one sharp frame. */
 export async function settledFrame(signal?: AbortSignal) {
-  await sleep(60);
-  let prev = await peek();
-  for (const end = Date.now() + 4000; Date.now() < end && !signal?.aborted; ) {
-    await sleep(100);
-    const next = await peek();
-    if (next.equals(prev)) break;
-    prev = next;
+  await sleep(250);
+  let prev = await peek(); let still = 0;
+  for (const end = Date.now() + 2750; still < 2 && Date.now() < end && !signal?.aborted; ) {
+    await sleep(150);
+    const next = await peek(); still = sameFrame(prev, next) ? still + 1 : 0; prev = next;
   }
   return C.screenshot();
 }

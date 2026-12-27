@@ -1,10 +1,12 @@
+import { defaultImage } from "./media";
+import { textToolPrompt, parseTextCall, asPlainText, GAVE_UP, WANTS_ACTION } from "./texttools";
 import fs from "node:fs";
 import path from "node:path";
 import type { Attachment, Chat, ChatEvent, Msg } from "../shared/types";
 import { put, list, get, del, uid, getSettings, kvGet, kvSet } from "./db";
 import { emitChat } from "./bus";
 import { streamChat, HttpError, allCachedModels, localBase, LOCAL_PROVIDER_ID, fetchModels, type ToolSpec } from "./providers";
-import { startLlama, installed as installedLocal } from "./local";
+import { startLlama, } from "./local";
 import { studioPrompt, allowFolder, PLAYBOOKS, ANIMATION_GUIDE } from "./studio";
 import { toolSpecs, executeTool, type ToolCtx } from "./tools";
 import { startRun, endRun, checkpoint, runs, type Run } from "./control";
@@ -41,6 +43,7 @@ function candidates(modelId: string | undefined, need: { vision?: boolean; code?
   const online = all.filter((m) => m.kind === "online-free" && good(m)).sort((a, b) => Number(b.caps.vision) - Number(a.caps.vision) || b.iq - a.iq);
   const local: Candidate[] = localBase() ? [{ providerId: LOCAL_PROVIDER_ID, model: kvGet("local:model") || "local", label: "local" }] : [];
   const o = online.slice(0, 5).map((m) => ({ providerId: m.providerId, model: m.id, label: m.name }));
+  if (need.vision && o.length) return o; // the local model usually cannot see pictures
   return (st.routerPriority === "local" ? [...local, ...o] : [...o, ...local]);
 }
 export const pickDefault = () => candidates("auto", {})[0];
@@ -58,11 +61,22 @@ function trimHistory(h: Msg[], max = 30): Msg[] {
   }
   let shots = 0; let results = 0;
   return [...out].reverse().map((m) => {
-    if (isShot(m) && m.attachments?.length && ++shots > 1) return { ...m, attachments: undefined, content: "[Result images removed: older screenshot]" };
+    // only the newest picture of the screen is sent; photos the user attached themselves are kept
+    const screenPic = m.attachments?.some((a) => a.name === "screen.png") || (isShot(m) && m.attachments?.length);
+    if (screenPic && ++shots > 1) return { ...m, attachments: undefined, content: isShot(m) ? "[Result images removed: older screenshot]" : m.content };
     if (m.role === "tool" && ++results > 3 && m.content.length > 600) return { ...m, content: m.content.slice(0, 500) + "\n...[old result shortened; run the tool again only if you really need it]" };
     return m;
   }).reverse();
 }
+const CAN_DO = `\n\nYOU ARE ON THE USER'S WINDOWS PC AND CAN REALLY ACT.
+- Never answer "I can't", "I have no access" or "I don't know how" before trying a tool. Calling a tool shows the user a permission button automatically.
+- Open a program: app_launch. Draw in Paint: ONE paint_draw call with all shapes (design the drawing yourself from circles, rects and lines).
+- Website: browser_navigate, then browser_* tools. To log in: open the page, fill the email or username, ask the user to type the password in that window and say when done, then continue.
+- Work without pauses: put ALL the actions you can foresee into ONE do_steps call (app_launch, click_name, keyboard shortcuts and typing need no screenshot). Do not write anything between actions.
+- Other programs: screen_screenshot only when you need coordinates, then do_steps. Never repeat a step that worked, and stop with one short sentence when the task is done.
+- If a program is closed or small, that is your job: app_launch opens, restores and maximizes it. Never ask the user whether it is open.
+- You work as a pair: you are the hands, look(question) is your observer who sees the screen. If you cannot see pictures, ask look.
+- The small white bar at the top of the screen is your own control box: ignore it.`;
 const ASK_FALLBACK = `\nThis model has no native tool calling. If you need information from the user, output ONLY a fenced block:\n\`\`\`ask_user\n{"questions":[{"question":"...","type":"single_select","options":["a","b"]}]}\n\`\`\`\nand stop.`;
 
 export interface LoopOpts { chatId: string; runId: string; run: Run; history: Msg[]; system: string; cands: Candidate[]; groups: Record<string, boolean>; projectId?: string; maxSteps?: number; persist?: boolean; onMsg?: (m: Msg) => void; agent?: { name: string; id?: string } }
@@ -74,10 +88,17 @@ export async function runLoop(o: LoopOpts): Promise<LoopResult> {
   const real = ["mouse_move", "mouse_click", "mouse_drag", "mouse_scroll", "keyboard_type", "keyboard_press"];
   const virtualOnly = !!o.agent && kvGet("agents:realmouse") !== "1";
   const specs: ToolSpec[] = (await toolSpecs(o.groups)).filter((s) => !(virtualOnly && real.includes(s.name)));
+  if (specs.some((s) => s.name === "app_launch")) o = { ...o, system: o.system + CAN_DO };
+  if (specs.some((s) => s.name === "generate_image")) o = { ...o, system: o.system + "\nPictures: call generate_image only when the user wants a NEW picture made. Just mentioning a photo (finding, opening, sending, describing one) is not that; if unclear, ask one short question. Write the prompt in English with the details the user meant." };
+  const names = new Set(specs.map((s) => s.name)); let nudged = false; let usedTool = false;
   if (virtualOnly) o = { ...o, system: o.system + "\nYou do not have the user's mouse or keyboard: use ghost_mouse for every click and for typing (kind type, enter true to submit)." }; let ci = 0; let useTools = true; let errors: string[] = [];
   const emit = (e: ChatEvent) => emitChat(e);
   // The agent no longer stops after 12 or 25 actions: it keeps going until the task is finished (safety limit below).
   const HARD_LIMIT = Math.max(40, o.maxSteps || st.maxSteps || 0); let finished = false;
+  // pair work: a model known to be blind gets no pictures; the observer (look) sees for it
+  const blind = (m: Candidate) => allCachedModels().some((x) => x.providerId === m.providerId && x.id === m.model && x.caps.vision === false);
+  let noEyes = false;
+  const forEyes = (h: Msg[], blindNow: boolean) => !blindNow ? h : h.map((m) => m.attachments?.some((a) => a.name === "screen.png") || isShot(m) && m.attachments ? { ...m, attachments: undefined, content: isShot(m) ? "[Result images of a tool: you cannot see them; call look(question)]" : m.content } : m);
   const failed = new Map<string, number>(); let errorStreak = 0; // stops the model from burning credit on the same mistake
   for (let step = 0; step < HARD_LIMIT; step++) {
     await checkpoint(o.run, HARD_LIMIT * 5);
@@ -87,16 +108,23 @@ export async function runLoop(o: LoopOpts): Promise<LoopResult> {
       cand = o.cands[ci]; if (!cand) throw new Error(errors.join("\n") || "No model available. Add an API key, pick a free online model, or start a local model in Model Hub.");
       try {
         msg.model = `${cand.providerId}::${cand.model}`; msg.content = ""; msg.reasoning = "";
-        res = await streamChat({ providerId: cand.providerId, model: cand.model, signal: o.run.ac.signal, tools: useTools ? specs : undefined,
-          messages: [{ id: "sys", role: "system", content: o.system + (useTools ? "" : ASK_FALLBACK), ts: 0 }, ...trimHistory(history)],
+        const cannotSee = names.has("look") && (noEyes || blind(cand));
+        res = await streamChat({ providerId: cand.providerId, model: cand.model, signal: o.run.ac.signal, tools: useTools ? (cannotSee ? specs.filter((s) => s.name !== "screen_screenshot") : specs) : undefined,
+          messages: [{ id: "sys", role: "system", content: o.system + (useTools ? "" : ASK_FALLBACK + textToolPrompt(specs)), ts: 0 }, ...(useTools ? forEyes(trimHistory(history), cannotSee) : asPlainText(forEyes(trimHistory(history), cannotSee)))],
           onToken: (t) => { msg.content += t; emit({ chatId: o.chatId, type: "token", msgId: msg.id, text: t }); }, onReasoning: (t) => { msg.reasoning = (msg.reasoning || "") + t; emit({ chatId: o.chatId, type: "reasoning", msgId: msg.id, text: t }); } });
         break;
       } catch (e: any) {
         if (o.run.ac.signal.aborted) throw new Error("Stopped");
         if (e instanceof HttpError && e.status === 400 && useTools && /tool|function/i.test(e.message)) { useTools = false; continue; }
         const retryable = e instanceof HttpError ? [402, 404, 408, 429, 500, 502, 503, 504].includes(e.status) : /fetch failed|ECONN|ENOTFOUND|timeout|terminated|socket|network/i.test(String(e.message));
-        // temporary problems (network, rate limit, server hiccup): retry the same model twice before switching
-        if (retryable && tries < 2 && !(e instanceof HttpError && (e.status === 402 || e.status === 404))) { tries++; addLog({ kind: "info", chatId: o.chatId, detail: `Retry ${tries} for ${cand.label}: ${e.message}`.slice(0, 300) }); await new Promise((r) => setTimeout(r, 1500 * tries)); continue; }
+        // temporary problems (network, rate limit, server hiccup): retry the same model once before switching (every retry costs credit)
+        if (retryable && tries < 1 && !(e instanceof HttpError && (e.status === 402 || e.status === 404))) { tries++; addLog({ kind: "info", chatId: o.chatId, detail: `Retry ${tries} for ${cand.label}: ${e.message}`.slice(0, 300) }); await new Promise((r) => setTimeout(r, 1500 * tries)); continue; }
+        // a model that cannot see pictures: try the next one, or say it clearly
+        if (e instanceof HttpError && [400, 404, 415, 422].includes(e.status) && /image|vision|multimodal/i.test(e.message)) {
+          if (names.has("look") && !noEyes) { noEyes = true; continue; } // keep this model as the hands, let the observer see
+          if (ci < o.cands.length - 1) { ci++; tries = 0; continue; }
+          throw new Error(`مدل «${cand.label}» عکس را نمی‌بیند. برای دیدن صفحه یک مدل دارای بینایی (مثلاً Gemini) انتخاب کن.`);
+        }
         errors.push(`${cand.label}: ${String(e.message).slice(0, 200)}`);
         if (retryable && ci < o.cands.length - 1) { ci++; tries = 0; emit({ chatId: o.chatId, type: "token", msgId: msg.id, text: "" }); addLog({ kind: "info", chatId: o.chatId, detail: `Fallback from ${cand.label}: ${e.message}`.slice(0, 300) }); continue; }
         throw e;
@@ -107,15 +135,25 @@ export async function runLoop(o: LoopOpts): Promise<LoopResult> {
     // fallback "ask_user" block for models without tool calling
     const fb = !useTools && msg.content.match(/```ask_user\s*([\s\S]*?)```/);
     if (fb) { try { const j = JSON.parse(fb[1]); msg.toolCalls = [{ id: "fb_" + uid(), name: "ask_user", args: j }]; msg.content = msg.content.replace(fb[0], "").trim(); } catch {} }
+    // many free models print the tool call as text instead of calling it
+    const tx = !msg.toolCalls && parseTextCall(msg.content, names, uid);
+    if (tx) { msg.toolCalls = [tx.call]; msg.content = tx.rest; }
     history.push(msg); produced.push(msg); if (o.persist !== false) saveMsg(o.chatId, msg); o.onMsg?.(msg); finalText = msg.content;
+    // the model gave up without trying: remind it once that it has the tools
+    const asked = [...history].reverse().find((m) => m.role === "user" && !isShot(m))?.content || "";
+    if (!msg.toolCalls?.length && !nudged && !usedTool && names.has("app_launch") && GAVE_UP.test(msg.content) && WANTS_ACTION.test(asked)) {
+      nudged = true; emit({ chatId: o.chatId, type: "done", msgId: msg.id });
+      history.push({ id: uid(), role: "user", content: "[Result images: note from PARS] You do have tools for this (app_launch, paint_draw, browser_navigate, screen_screenshot). Try now. Only if a tool itself fails, explain why.", ts: Date.now() }); continue;
+    }
     if (!msg.toolCalls?.length) { emit({ chatId: o.chatId, type: "done", msgId: msg.id, tps: msg.tps, tokens: msg.tokens }); finished = true; break; }
     const ctx: ToolCtx = { chatId: o.chatId, runId: o.runId, signal: o.run.ac.signal, run: o.run, msgId: msg.id, isLocal: msg.model!.startsWith(LOCAL_PROVIDER_ID + "::"), projectId: o.projectId, groups: o.groups, agent: o.agent };
+    usedTool = true;
     const shots: Msg[] = []; // added after all tool results, so they stay next to their calls
-    for (const call of msg.toolCalls) {
+    for (const [n, call] of msg.toolCalls.entries()) {
       await checkpoint(o.run, HARD_LIMIT * 5); emit({ chatId: o.chatId, type: "tool", msgId: msg.id, call, status: "running" });
       let text: string, images: string[] | undefined, status: "done" | "error" | "blocked" = "done";
       const key = call.name + JSON.stringify(call.args ?? {});
-      try { if ((failed.get(key) || 0) >= 2) throw new Error("This exact call already failed twice and was not run again. Use a different approach, or tell the user what is blocking you."); const r = await executeTool(call.name, call.args, ctx); text = r.text; images = r.images; }
+      try { if ((failed.get(key) || 0) >= 2) throw new Error("This exact call already failed twice and was not run again. Use a different approach, or tell the user what is blocking you."); const r = await executeTool(call.name, call.args, { ...ctx, batch: n < msg.toolCalls!.length - 1 }); text = r.text; images = r.images; }
       catch (e: any) { if (o.run.ac.signal.aborted) throw new Error("Stopped"); status = e instanceof PermissionError ? "blocked" : "error"; text = `ERROR: ${redact(String(e.message || e))}`; addLog({ kind: status === "blocked" ? "deny" : "info", chatId: o.chatId, tool: call.name, detail: text }); }
       if (status === "done") { failed.delete(key); errorStreak = 0; } else { failed.set(key, (failed.get(key) || 0) + 1); errorStreak++; }
       const tm: Msg = { id: uid(), role: "tool", content: text, toolCallId: call.id, toolName: call.name, ts: Date.now() };
@@ -136,7 +174,6 @@ export async function runLoop(o: LoopOpts): Promise<LoopResult> {
   return { text: finalText, tokens: totalTokens, msgs: produced };
 }
 
-const IMG_RE = /(عکس|تصویر|نقاشی|لوگو|پوستر).{0,60}(بساز|بکش|درست کن|تولید کن|طراحی کن)|(بساز|بکش|تولید کن|درست کن|طراحی کن).{0,14}(عکس|تصویر|نقاشی|لوگو|پوستر)|\b(generate|create|make|draw|paint|design)\b.{0,25}\b(image|picture|photo|illustration|logo|poster)\b/i;
 export async function send(p: { chatId: string; text: string; attachments?: Attachment[]; modelId?: string; groups?: Record<string, boolean>; agentId?: string; voice?: boolean }) {
   let chat = get<Chat>("chat", p.chatId);
   if (!chat) chat = saveChat({ id: p.chatId, title: p.text.slice(0, 40) || "New chat", ts: Date.now(), modelId: p.modelId, agentId: p.agentId }) as any;
@@ -152,10 +189,8 @@ export async function send(p: { chatId: string; text: string; attachments?: Atta
   const duo = p.text.match(/^\/(?:duo|دو)\s+([^|]+)\|([\s\S]+)$/i);
   if (duo) { await runDuo(p, [duo[1].trim(), duo[2].trim()]); return; }
   const img = p.text.match(/^\/(image|video)\s+([\s\S]+)/i);
-  // asking for a picture in plain words ("عکس یه گربه بساز") also generates it, when an image model is available
-  const localImg = installedLocal().some((m) => m.kind === "image");
-  const auto = !img && !p.attachments?.length && p.text.length < 400 && IMG_RE.test(p.text) && !!(kvGet("studio:image") || localImg);
-  if (img || auto) { const kind = (img ? img[1].toLowerCase() : "image") as "image" | "video"; const prompt = img ? img[2] : p.text; const d = JSON.parse(kvGet("studio:" + kind) || "null") || (kind === "image" && localImg ? { source: "local" } : null); const mid = uid(); const m: Msg = { id: mid, role: "assistant", content: "", ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m });
+  // a picture is made only on /image, or when the model understands that the user wants one (generate_image)
+  if (img) { const kind = img[1].toLowerCase() as "image" | "video"; const prompt = img[2]; const d = kind === "image" ? defaultImage() : JSON.parse(kvGet("studio:video") || "null"); const mid = uid(); const m: Msg = { id: mid, role: "assistant", content: "", ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m });
     if (!d) { reply(`No ${kind} model chosen yet. Open Studio and pick one.`); return; }
     const g = await generate({ kind, prompt, chatId: p.chatId, msgId: mid, ...d }); saveMsg(p.chatId, { ...m, gens: [g] }); emitChat({ chatId: p.chatId, type: "done", msgId: mid }); return; }
   const agent = p.agentId ? listAgents().find((a) => a.id === p.agentId) : undefined; const project = chat!.projectId ? listProjects().find((x) => x.id === chat!.projectId) : undefined;
@@ -163,10 +198,15 @@ export async function send(p: { chatId: string; text: string; attachments?: Atta
   try {
     const history = getMessages(p.chatId); const hasImg = !!p.attachments?.some((a) => a.mime.startsWith("image/"));
     if (agent?.studio && agent.baseModelId && (!localBase() || kvGet("local:model") !== agent.baseModelId)) { await startLlama(agent.baseModelId); await fetchModels(LOCAL_PROVIDER_ID).catch(() => {}); }
-    const cands: Candidate[] = agent?.studio && agent.baseModelId ? [{ providerId: LOCAL_PROVIDER_ID, model: agent.baseModelId, label: agent.name }] : agent?.modelId ? candidates(agent.modelId, {}) : candidates(p.modelId || chat!.modelId, { vision: hasImg });
+    const cands: Candidate[] = agent?.studio && agent.baseModelId ? [{ providerId: LOCAL_PROVIDER_ID, model: agent.baseModelId, label: agent.name }] : agent?.modelId ? candidates(agent.modelId, {}) : candidates(p.modelId || chat!.modelId, { vision: hasImg || !!(p.groups || chat!.tools)?.screen });
     const sys = SYSTEM() + (agent ? `\n\nYou are the agent "${agent.name}". Role: ${agent.role}\n${agent.systemPrompt}` : "") + (project ? `\n\nProject "${project.name}" instructions:\n${project.instructions}` : "") + (agent?.studio ? studioPrompt(agent) : "") + ((agent ? agent.tools.includes("apps") : (p.groups || chat!.tools || {}).apps !== false) ? PLAYBOOKS : "") + (agent?.role === "Animation director" ? ANIMATION_GUIDE : "") + (chat!.workFolder ? `\n\nWORK FOLDER chosen by the user: ${chat!.workFolder}\nDo all file work inside it with fs_* tools and absolute paths.` : "") + (p.voice ? "\n\nThe user is talking to you BY VOICE and your answer will be read aloud: reply in short, natural spoken sentences, in the user's language. No markdown, no lists, no code blocks, no emojis." : "") + (!agent || agent.memory ? memoryPrompt() : "");
-    const groups = agent ? Object.fromEntries(["web", "code", "docs", "memory", "projects", "files", "browser", "apps", "screen", "media", "mcp"].map((g) => [g, agent.tools.includes(g)])) : p.groups || chat!.tools || {};
-    await runLoop({ chatId: p.chatId, runId, run, history, system: sys, cands, groups, projectId: chat!.projectId, agent: agent ? { name: agent.name, id: agent.id } : p.chatId === "voicebar" ? { name: "PARS ai", id: "main" } : undefined });
+    const groups: Record<string, boolean> = agent ? Object.fromEntries(["web", "code", "docs", "memory", "projects", "files", "browser", "apps", "screen", "media", "mcp"].map((g) => [g, agent.tools.includes(g)])) : { ...(p.groups || chat!.tools || {}) };
+    if (!agent) { // tool descriptions are re-sent on every step: leave out groups this conversation never mentions
+      const talk = history.filter((m) => m.role === "user").slice(-4).map((m) => m.content).join(" ");
+      const need: [string, RegExp][] = [["code", /کد|اسکریپت|برنامه ?نویسی|باگ|code|script|python|\.(js|ts|py)\b|git/i], ["docs", /سند|فایل|ورد|اکسل|پاورپوینت|اسلاید|گزارش|doc|pdf|word|excel|slide/i], ["media", /عکس|تصویر|ویدیو|فیلم|صدا|آهنگ|image|video|audio|ffmpeg/i], ["projects", /پروژه|project/i]];
+      for (const [g, re] of need) if (!re.test(talk) && !chat!.workFolder) groups[g] = false;
+    }
+    await runLoop({ chatId: p.chatId, runId, run, history, system: sys, cands, groups, projectId: chat!.projectId, agent: agent ? { name: agent.name, id: agent.id } : undefined });
     const c = get<Chat>("chat", p.chatId); if (c && history.filter((m) => m.role === "user").length <= 1) saveChat({ ...c, title: p.text.replace(/\s+/g, " ").slice(0, 48) || c.title, ts: Date.now() }); else touch(p.chatId);
   } catch (e: any) { const m: Msg = { id: uid(), role: "assistant", content: "", error: redact(String(e.message || e)), ts: Date.now() }; saveMsg(p.chatId, m); emitChat({ chatId: p.chatId, type: "msg", msg: m }); emitChat({ chatId: p.chatId, type: "error", msgId: m.id, error: m.error! }); }
   finally { endRun(runId); endRunGrants(runId); }

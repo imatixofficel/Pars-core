@@ -5,7 +5,9 @@ import { Notification } from "electron";
 import type { GenCardState } from "../shared/types";
 import { dir, uid, get, put } from "./db";
 import { emitChat } from "./bus";
-import { getRaw, proxyJson } from "./providers";
+import { getRaw, proxyJson, cloudflareRun } from "./providers";
+import { kvGet } from "./db";
+import { hasKey } from "./secrets";
 import { ensureRuntime, installed, type InstalledModel } from "./local";
 import { startRun, endRun } from "./control";
 
@@ -17,6 +19,13 @@ export const gens = new Map<string, AbortController>();
 export const cancelGen = (id: string) => gens.get(id)?.abort();
 export interface GenReq { kind: "image" | "video"; prompt: string; aspect?: string; seed?: number; steps?: number; count?: number; source: "local" | "api"; providerId?: string; model?: string; localModelId?: string; chatId: string; msgId: string; label?: string }
 
+/** The picture maker to use: the one chosen in Studio, else a local model, else the free Cloudflare one. */
+export function defaultImage(): any {
+  const chosen = JSON.parse(kvGet("studio:image") || "null"); if (chosen) return chosen;
+  if (installed().some((m) => m.kind === "image")) return { source: "local" };
+  if (hasKey("cloudflare")) return { source: "api", providerId: "cloudflare", model: "@cf/black-forest-labs/flux-1-schnell" };
+  return null;
+}
 export async function generate(r: GenReq): Promise<GenCardState> {
   const id = uid(); const aspect = r.aspect || (r.kind === "video" ? "16:9" : "3:4"); const ac = new AbortController(); gens.set(id, ac);
   const run = startRun("gen:" + id, r.chatId, "generation", ac.signal);
@@ -52,6 +61,10 @@ async function localImage(r: GenReq, aspect: string, signal: AbortSignal, push: 
 async function apiImage(r: GenReq, aspect: string, signal: AbortSignal, push: (p: Partial<GenCardState>) => void) {
   if (!r.providerId || !r.model) throw new Error("Pick a provider and an image model in Studio."); const stop = estimator(push, 25, "Sketching it out...");
   try {
+    if (r.providerId === "cloudflare") {
+      const j: any = await (await cloudflareRun(r.model, { prompt: r.prompt }, signal)).json(); const b64 = j.result?.image; if (!b64) throw new Error(JSON.stringify(j.errors || j).slice(0, 300));
+      const out = path.join(dir("gallery"), `${uid()}.jpg`); fs.writeFileSync(out, Buffer.from(b64, "base64")); return out;
+    }
     const res = await proxyJson(r.providerId, "/images/generations", { model: r.model, prompt: r.prompt, n: 1, size: (ASPECT[aspect] || ASPECT["1:1"]).api }, signal); const j: any = await res.json(); const d = j.data?.[0]; if (!d) throw new Error(JSON.stringify(j).slice(0, 300));
     const out = path.join(dir("gallery"), `${uid()}.png`); if (d.b64_json) fs.writeFileSync(out, Buffer.from(d.b64_json, "base64")); else if (d.url) fs.writeFileSync(out, Buffer.from(await (await fetch(d.url, { signal })).arrayBuffer())); else throw new Error("No image in response"); return out;
   } finally { stop(); }

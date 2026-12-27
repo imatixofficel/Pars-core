@@ -100,7 +100,7 @@ export interface StreamResult { content: string; reasoning: string; toolCalls: T
 
 const oaMsgs = (msgs: Msg[]) => msgs.map((m) => {
   if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
-  if (m.role === "assistant" && m.toolCalls?.length) return { role: "assistant", content: m.content || null, tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } })) };
+  if (m.role === "assistant" && m.toolCalls?.length) return { role: "assistant", content: m.content || "", tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } })) };
   const imgs = (m.attachments || []).filter((a) => a.dataUrl && a.mime.startsWith("image/"));
   const texts = (m.attachments || []).filter((a) => a.text).map((a) => `\n\n[Attachment: ${a.name}]\n${a.text}`).join("");
   if (m.role === "user" && imgs.length) return { role: "user", content: [{ type: "text", text: m.content + texts }, ...imgs.map((a) => ({ type: "image_url", image_url: { url: a.dataUrl } }))] };
@@ -185,3 +185,31 @@ export async function proxyJson(providerId: string, path: string, body: any, sig
 export async function getJson(providerId: string, path: string, signal?: AbortSignal) { const r = resolve(providerId); return (await check(await fetch(`${r.base}${path}`, { headers: headers(r), signal }))).json() as Promise<any>; }
 export async function getRaw(providerId: string, path: string, signal?: AbortSignal) { const r = resolve(providerId); return check(await fetch(`${r.base}${path}`, { headers: headers(r), signal })); }
 export const providerStatus = () => allProviders().map((p) => ({ ...p, hasKey: hasKey(p.id) }));
+
+/** Cloudflare's own endpoint for models that are not part of its OpenAI-style API. */
+export async function cloudflareRun(model: string, body: any, signal?: AbortSignal) {
+  const r = resolve("cloudflare"); return check(await fetch(`${r.base.replace(/\/v1$/, "")}/run/${model}`, { method: "POST", headers: headers(r), body: JSON.stringify(body), signal }));
+}
+/** Online speech-to-text with whichever free key the user already has. */
+export async function transcribeAuto(wav: Buffer): Promise<string> {
+  const errors: string[] = [];
+  for (const id of ["groq", "cloudflare", "gemini", "openai"]) {
+    if (!hasKey(id)) continue;
+    try {
+      const r = resolve(id);
+      if (id === "cloudflare") {
+        const j: any = await (await check(await fetch(`${r.base.replace(/\/v1$/, "")}/run/@cf/openai/whisper-large-v3-turbo`, { method: "POST", headers: headers(r), body: JSON.stringify({ audio: wav.toString("base64") }) }))).json();
+        return String(j.result?.text || "").trim();
+      }
+      if (id === "gemini") {
+        const model = allCachedModels().find((m) => m.providerId === id && /flash/i.test(m.id) && !/image|tts|audio|live|embed/i.test(m.id))?.id; if (!model) continue;
+        const j: any = await (await check(await fetch(`${r.base}/chat/completions`, { method: "POST", headers: headers(r), body: JSON.stringify({ model, messages: [{ role: "user", content: [{ type: "text", text: "Write down exactly what is said. Output only the words." }, { type: "input_audio", input_audio: { data: wav.toString("base64"), format: "wav" } }] }] }) }))).json();
+        return String(j.choices?.[0]?.message?.content || "").trim();
+      }
+      const form = new FormData(); form.append("file", new Blob([new Uint8Array(wav)]), "voice.wav"); form.append("model", id === "groq" ? "whisper-large-v3-turbo" : "whisper-1");
+      const j: any = await (await check(await fetch(`${r.base}/audio/transcriptions`, { method: "POST", headers: r.key ? { authorization: `Bearer ${r.key}` } : {}, body: form }))).json();
+      return String(j.text || "").trim();
+    } catch (e: any) { errors.push(`${id}: ${String(e.message).slice(0, 150)}`); }
+  }
+  throw new Error(errors.length ? errors.join("\n") : "برای تبدیل صدا به متن یک کلید رایگان Groq یا Cloudflare یا Gemini در تنظیمات وارد کن.");
+}

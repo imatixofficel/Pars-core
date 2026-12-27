@@ -1,3 +1,6 @@
+import { installed } from "./local";
+import { desktopCapturer } from "electron";
+import { setShot } from "./tools";
 import { startLive, stopLive, liveAudio } from "./gemini-live";
 import { ipcMain, dialog, shell, app, BrowserWindow, globalShortcut } from "electron";
 import fs from "node:fs";
@@ -82,11 +85,19 @@ export function registerIpc(registerEmergency: () => void, win: () => BrowserWin
   ipcMain.handle("voice:liveStart", (e) => startLive(e.sender));
   h("voice:liveStop", () => stopLive()); h("voice:pcm", (d: string) => liveAudio(d));
   h("voice:ask", async (text: string) => {
-    const shot = getSettings().sendScreenshotsOnline ? await screenshot() : undefined;
-    await Chat.send({ chatId: "voicebar", text, groups: { screen: true, apps: true, web: true }, attachments: shot ? [{ name: "screen.png", mime: "image/png", dataUrl: shot.dataUrl } as any] : undefined });
+    // a picture costs credit, so it is attached only when the request is about the screen
+    const shot = getSettings().sendScreenshotsOnline && /صفحه|اینجا|این ?رو|می‌?بینی|ببین|کلیک|screen|click/i.test(text) ? await screenshot() : undefined;
+    if (shot) setShot(shot.w, shot.h); // lets the model click on this picture without taking another one
+    await Chat.send({ chatId: "voicebar", text, groups: { screen: true, apps: true, web: true, browser: true, code: false, docs: false, projects: false, media: /عکس|تصویر|لوگو|پوستر|image|picture|photo/i.test(text), mcp: false, files: false, memory: false }, attachments: shot ? [{ name: "screen.png", mime: "image/png", dataUrl: shot.dataUrl } as any] : undefined });
     const m = Chat.getMessages("voicebar").filter((x) => x.role === "assistant").pop(); return m?.error || m?.content || "";
   });
-  h("voice:transcribe", async (buf: ArrayBuffer, ext: string) => { const f = path.join(dir("tmp"), uid() + "." + ext); fs.writeFileSync(f, Buffer.from(buf)); try { return await stt(f, JSON.parse(kvGet("studio:stt") || '{"source":"local"}')); } finally { fs.unlinkSync(f); } });
+  // live preview for the top bar only: stays on this computer, costs no credit
+  h("voice:peek", async () => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 240, height: 135 } }))[0]?.thumbnail.toDataURL());
+  h("voice:transcribe", async (buf: ArrayBuffer, ext: string) => { const f = path.join(dir("tmp"), uid() + "." + ext); fs.writeFileSync(f, Buffer.from(buf)); try {
+    const chosen = kvGet("studio:stt"); if (chosen) return await stt(f, JSON.parse(chosen));
+    if (installed().some((m) => m.kind === "audio" && /whisper/i.test(m.name))) return await stt(f, { source: "local" });
+    return await P.transcribeAuto(fs.readFileSync(f)); // no setup needed when a free key exists
+  } finally { fs.unlinkSync(f); } });
   // ---- access / logs ----
   h("access:apps", () => A.scanApps()); h("access:rescan", () => A.scanApps(true));
   h("access:grants", () => ({ grants: A.listGrants(), locked: [...A.lockedApps()] }));
